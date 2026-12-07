@@ -22,6 +22,13 @@ npm run build
 npm start
 ```
 
+Checks:
+
+```bash
+npm run typecheck
+npm run eval:moments   # scores heuristic moment detection against labelled fixtures
+```
+
 Requirements: Node 20.11+ (developed on Node 24), ~700 MB disk for dependencies + binaries.
 No system FFmpeg or root access needed — the static binaries come from npm.
 
@@ -138,16 +145,39 @@ file rejection. A transcript fixture lives at `/tmp/cf-test/transcript.srt` (see
 ## Deployment
 
 This app needs a persistent Node process with FFmpeg and a writable volume. It cannot run on
-Cloudflare Workers / serverless functions. On one instance the inline worker is enough; for multiple
-instances run:
+Cloudflare Workers / serverless functions.
+
+### Docker (web + worker)
 
 ```bash
-WORKER_MODE=external WORKER_SECRET=… npm start     # web
-curl -X POST -H "Authorization: Bearer $WORKER_SECRET" https://app/api/worker/run  # worker loop
+cp .env.example .env          # set SESSION_SECRET and WORKER_SECRET
+npm run worker:secret         # or any long random string
+docker compose up --build     # app on :3002, one external worker
 ```
+
+`docker-compose.yml` builds one image, runs the web process with `WORKER_MODE=external`, and starts
+`scripts/worker.mjs` against it. Both share the `clipflow-data` (SQLite) and `clipflow-storage`
+(uploads + renders) volumes. Scale rendering with `docker compose up --scale worker=3`; add replicas
+of `app` only after moving the database off SQLite.
+
+### Without Docker
+
+One process with the inline worker is enough for a single instance:
+
+```bash
+WORKER_MODE=external WORKER_SECRET=… npm start   # web
+WORKER_SECRET=… APP_URL=https://app npm run worker   # separate worker process
+```
+
+The worker loop is a plain `POST /api/worker/run` with `Authorization: Bearer $WORKER_SECRET`, so any
+scheduler or container runtime can drive it. The worker exits on a 401 (wrong secret) or 503 (server
+has no `WORKER_SECRET`) instead of retrying forever.
 
 Both processes must share storage and the database. For horizontal scaling replace `lib/db.ts`
 (Postgres/Supabase) and `lib/storage.ts` (S3/R2) — the rest of the app is agnostic.
+
+Jobs are claimed safely (`UPDATE … WHERE status = 'queued'`), and a job that keeps killing the
+process is quarantined after 3 attempts instead of being requeued on every boot.
 
 Set `APP_URL` to the public origin when running behind a reverse proxy. State-changing requests
 accept the browser's `Sec-Fetch-Site: same-origin` signal, then fall back to comparing `Origin`

@@ -17,7 +17,12 @@ const CONTENT_TYPES: Record<string, string> = {
 
 export async function GET(req: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key: segments } = await params;
-  const key = segments.map((s) => decodeURIComponent(s)).join("/");
+  let key: string;
+  try {
+    key = segments.map((s) => decodeURIComponent(s)).join("/");
+  } catch {
+    return fail("Invalid media path.", 400);
+  }
   const url = new URL(req.url);
   const exp = url.searchParams.get("exp");
   const sig = url.searchParams.get("sig");
@@ -41,7 +46,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ key: str
     "Cache-Control": "private, max-age=3600",
   };
   if (downloadName) {
-    headers["Content-Disposition"] = `attachment; filename="${downloadName.replace(/["\\]/g, "")}"`;
+    const safeName = downloadName.replace(/["\\\r\n\t]/g, "").slice(0, 120) || "download";
+    headers["Content-Disposition"] = `attachment; filename="${safeName}"`;
   }
 
   const range = req.headers.get("range");

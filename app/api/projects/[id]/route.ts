@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
@@ -58,11 +57,6 @@ export async function DELETE(req: Request, { params }: Params) {
   for (const clip of clips) {
     removeKey(clip.video_key);
     removeKey(clip.thumbnail_key);
-    try {
-      fs.rmSync(`storage/clips/${user.id}/${clip.id}.mp4`, { force: true });
-    } catch {
-      /* ignore */
-    }
   }
   removeProjectFiles(user.id, id);
   db.prepare("DELETE FROM projects WHERE id = ?").run(id);

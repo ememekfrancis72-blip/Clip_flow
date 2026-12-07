@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { getCurrentUser, hashPassword, setSessionCookie, verifyPassword } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import type { UserRow } from "@/lib/types";
@@ -29,5 +29,9 @@ export async function POST(req: Request) {
     hashPassword(body.newPassword),
     user.id,
   );
+  // Changing a password revokes every existing session, then re-issues this one,
+  // so a stolen cookie cannot outlive the password it was created under.
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+  await setSessionCookie(user.id);
   return json({ ok: true });
 }

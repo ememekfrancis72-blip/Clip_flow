@@ -9,9 +9,12 @@
     "start": "next start -H 0.0.0.0 -p 3002",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "eval:moments": "tsc -p tsconfig.eval.json && node .eval/tests/moments/eval.js",
     "postinstall": "bash scripts/setup-binaries.sh",
     "setup:binaries": "bash scripts/setup-binaries.sh",
-    "db:init": "node scripts/init-db.mjs"
+    "db:init": "node scripts/init-db.mjs",
+    "worker": "node scripts/worker.mjs",
+    "worker:secret": "node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\""
   },
   "dependencies": {
     "archiver": "^7.0.1",

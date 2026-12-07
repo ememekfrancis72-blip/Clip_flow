@@ -149,7 +149,7 @@ const escapeAss = (text: string) =>
 
 type Chunk = { words: Word[]; text: string };
 
-function chunkWords(words: Word[], maxChars = 30): Chunk[] {
+function chunkWords(words: Word[], maxChars: number): Chunk[] {
   const chunks: Chunk[] = [];
   let current: Word[] = [];
   const flush = () => {
@@ -175,6 +175,40 @@ function chunkWords(words: Word[], maxChars = 30): Chunk[] {
   return chunks;
 }
 
+/**
+ * Wraps one caption chunk onto at most two lines, keeping the active-word
+ * highlight on the right word. Without this, a long chunk runs past the frame
+ * edge because the ASS file disables automatic wrapping.
+ */
+function layoutChunk(
+  chunk: Chunk,
+  activeIndex: number,
+  style: CaptionStyle,
+  maxChars: number,
+  highlight: string,
+  primary: string,
+) {
+  const lines: string[] = [];
+  let line = "";
+  let lineLength = 0;
+  for (let index = 0; index < chunk.words.length; index += 1) {
+    const display = style.uppercase ? chunk.words[index].word.toUpperCase() : chunk.words[index].word;
+    const safe = escapeAss(display);
+    const token = index === activeIndex ? `{\\c${highlight}}${safe}{\\c${primary}}` : safe;
+    const addition = lineLength ? display.length + 1 : display.length;
+    if (lineLength && lineLength + addition > maxChars) {
+      lines.push(line);
+      line = token;
+      lineLength = display.length;
+    } else {
+      line = line ? `${line} ${token}` : token;
+      lineLength += addition;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.join("\\N");
+}
+
 export type AssOptions = {
   words: Word[];
   start: number;
@@ -196,10 +230,26 @@ export function buildAss(opts: AssOptions): string {
   const highlight = hexToAss(opts.highlightColor || style.highlight);
   const outline = hexToAss(style.outline);
   const back = style.box ? hexToAss(style.boxColor, 40) : hexToAss("#000000", 160);
-  const fontSize = Math.round(
-    opts.height * 0.048 * style.sizeFactor * (opts.size ?? 1),
+  // Type is sized from the frame height, but capped by the frame width so a
+  // full line always fits. Bottom captions are lifted clear of the platform UI
+  // bar (the comment field, action rail and progress bar on TikTok/Reels).
+  const portrait = opts.height > opts.width;
+  const fontSize = Math.max(
+    18,
+    Math.round(
+      Math.min(opts.height * 0.048 * style.sizeFactor * (opts.size ?? 1), opts.width * 0.11),
+    ),
   );
-  const margin = Math.round(opts.height * (opts.position === "middle" ? 0 : 0.07));
+  const maxChars = Math.max(
+    8,
+    Math.min(
+      30,
+      Math.floor((opts.width * (style.box ? 0.78 : 0.84)) / (fontSize * 0.62)),
+    ),
+  );
+  const margin = Math.round(
+    opts.height * (opts.position === "middle" ? 0 : portrait ? 0.15 : 0.08),
+  );
   const alignment = opts.position === "top" ? 8 : opts.position === "middle" ? 5 : 2;
 
   const header = `[Script Info]
@@ -229,7 +279,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
   if (opts.captionText && opts.captionText.trim()) {
     // Manually edited captions replace transcription timing with even distribution.
-    const lines = chunkText(opts.captionText, 40);
+    const lines = chunkText(opts.captionText, maxChars);
     const duration = opts.end - opts.start;
     const per = duration / Math.max(1, lines.length);
     lines.forEach((line, i) => {
@@ -240,20 +290,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       );
     });
   } else if (words.length) {
-    const chunks = chunkWords(words);
+    const chunks = chunkWords(words, maxChars);
+    // Cursor keeps events strictly sequential: overlapping word timings from a
+    // provider would otherwise show two captions at once.
+    let cursor = 0;
     for (const chunk of chunks) {
       for (let i = 0; i < chunk.words.length; i += 1) {
         const active = chunk.words[i];
-        const start = i === 0 ? Math.max(0, active.start - 0.08) : active.start;
-        const end = i === chunk.words.length - 1 ? active.end + 0.25 : chunk.words[i + 1].start;
-        if (end <= start) continue;
-        const parts = chunk.words.map((w, idx) => {
-          const text = style.uppercase ? w.word.toUpperCase() : w.word;
-          const safe = escapeAss(text);
-          return idx === i ? `{\\c${highlight}}${safe}{\\c${primary}}` : safe;
-        });
+        const next = chunk.words[i + 1];
+        const start = Math.max(cursor, i === 0 ? active.start - 0.08 : active.start);
+        const end = Math.max(start + 0.12, next ? next.start : active.end + 0.25);
+        cursor = end;
         events.push(
-          `Dialogue: 0,${assTime(start)},${assTime(end)},Cap,,0,0,0,,${parts.join(" ")}`,
+          `Dialogue: 0,${assTime(start)},${assTime(end)},Cap,,0,0,0,,${layoutChunk(
+            chunk,
+            i,
+            style,
+            maxChars,
+            highlight,
+            primary,
+          )}`,
         );
       }
     }
@@ -270,13 +326,13 @@ function chunkText(text: string, maxChars: number): string[] {
   const lines: string[] = [];
   let current = "";
   for (const sentence of sentences) {
-    const piece = sentence.trim();
-    if (!piece) continue;
-    if ((current + " " + piece).trim().length > maxChars && current) {
-      lines.push(current.trim());
-      current = piece;
-    } else {
-      current = `${current} ${piece}`.trim();
+    for (const word of sentence.trim().split(/\s+/).filter(Boolean)) {
+      if ((current + " " + word).trim().length > maxChars && current) {
+        lines.push(current.trim());
+        current = word;
+      } else {
+        current = `${current} ${word}`.trim();
+      }
     }
   }
   if (current) lines.push(current);

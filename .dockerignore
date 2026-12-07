@@ -1,0 +1,17 @@
+node_modules
+.next
+.open-next
+.wrangler
+freebuff-sites-build
+data
+storage
+bin
+artifacts
+tests
+.git
+.github
+*.log
+.env
+.env.local
+tsconfig.tsbuildinfo
+next-env.d.ts

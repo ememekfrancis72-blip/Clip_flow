@@ -1,0 +1,49 @@
+# One-command production layout: the web process plus one external worker,
+# sharing the SQLite database and rendered media through named volumes.
+#
+#   cp .env.example .env      # then set SESSION_SECRET and WORKER_SECRET
+#   docker compose up --build
+#
+# Scale rendering with: docker compose up --scale worker=3
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WORKER_MODE: external
+      APP_URL: http://localhost:3002
+      STORAGE_DIR: /app/storage
+    volumes:
+      - clipflow-data:/app/data
+      - clipflow-storage:/app/storage
+
+  worker:
+    build: .
+    command: ["node", "scripts/worker.mjs"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WORKER_MODE: external
+      APP_URL: http://app:3002
+      STORAGE_DIR: /app/storage
+    volumes:
+      - clipflow-data:/app/data
+      - clipflow-storage:/app/storage
+    # The image healthcheck probes the web port, which this container does not
+    # serve; the worker's own loop is the readiness signal.
+    healthcheck:
+      disable: true
+
+volumes:
+  clipflow-data:
+  clipflow-storage:

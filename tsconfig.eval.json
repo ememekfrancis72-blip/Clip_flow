@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "incremental": false,
+    "isolatedModules": false,
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "outDir": ".eval",
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": ["tests/moments/**/*.ts", "lib/moments.ts", "lib/types.ts", "lib/config.ts"]
+}

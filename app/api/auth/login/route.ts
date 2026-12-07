@@ -1,8 +1,16 @@
 import { getDb } from "@/lib/db";
-import { setSessionCookie, verifyPassword } from "@/lib/auth";
+import { hashPassword, setSessionCookie, verifyPassword } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import type { UserRow } from "@/lib/types";
+
+// Hashing against this when the email is unknown keeps sign-in timing constant,
+// so the endpoint cannot be used to enumerate registered addresses.
+let decoyHash: string | null = null;
+function getDecoyHash() {
+  decoyHash ??= hashPassword("clipflow-not-a-real-password");
+  return decoyHash;
+}
 
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
@@ -22,7 +30,11 @@ export async function POST(req: Request) {
   const user = getDb().prepare("SELECT * FROM users WHERE email = ?").get(email) as
     | UserRow
     | undefined;
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  if (!user) {
+    verifyPassword(password, getDecoyHash());
+    return fail("Incorrect email or password.", 401);
+  }
+  if (!verifyPassword(password, user.password_hash)) {
     return fail("Incorrect email or password.", 401);
   }
   await setSessionCookie(user.id);

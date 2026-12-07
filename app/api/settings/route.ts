@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { getUserSettings, saveUserSettings, type UserSettings } from "@/lib/settings";
 import { providerStatus } from "@/lib/config";
+import { CAPTION_PRESETS } from "@/lib/subtitles";
 import { signUrl } from "@/lib/storage";
 
 export async function GET() {
@@ -35,7 +36,12 @@ export async function PATCH(req: Request) {
     }
     patch.defaultAspect = body.defaultAspect as UserSettings["defaultAspect"];
   }
-  if (typeof body.defaultCaption === "string") patch.defaultCaption = body.defaultCaption;
+  if (typeof body.defaultCaption === "string") {
+    if (!CAPTION_PRESETS.some((preset) => preset.id === body.defaultCaption)) {
+      return fail("Unsupported caption preset.");
+    }
+    patch.defaultCaption = body.defaultCaption;
+  }
   if (body.defaultResolution !== undefined) {
     patch.defaultResolution = Number(body.defaultResolution) >= 1080 ? 1080 : 720;
   }

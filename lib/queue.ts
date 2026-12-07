@@ -8,6 +8,46 @@ declare global {
   var __clipflowWorker: { running: boolean; timer: NodeJS.Timeout | null } | undefined;
 }
 
+/**
+ * A job is claimed at most this many times. Anything left queued/processing with
+ * no attempts left is parked as failed, so a job that kills the process cannot
+ * put the worker into a boot -> requeue -> crash loop.
+ */
+const MAX_ATTEMPTS = 3;
+
+/**
+ * Parks jobs that have burned every attempt, and fails their project so the
+ * dashboard shows the real state instead of "processing" forever. Runs before
+ * every claim, so it also covers jobs left behind by a crashed process.
+ */
+function quarantineExhaustedJobs() {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT id, project_id FROM processing_jobs WHERE status IN ('queued', 'processing') AND attempts >= ?",
+    )
+    .all(MAX_ATTEMPTS) as { id: string; project_id: string | null }[];
+  for (const row of rows) {
+    db.prepare(
+      "UPDATE processing_jobs SET status = 'failed', stage = 'failed', error_message = ?, updated_at = ? WHERE id = ? AND status IN ('queued', 'processing')",
+    ).run(
+      `Stopped after ${MAX_ATTEMPTS} attempts. Retry the project to run it again.`,
+      now(),
+      row.id,
+    );
+    if (row.project_id) {
+      db.prepare(
+        "UPDATE projects SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ? AND status != 'completed'",
+      ).run(
+        `Processing stopped after ${MAX_ATTEMPTS} failed attempts. Retry the project to try again.`,
+        now(),
+        row.project_id,
+      );
+    }
+    console.error(`[clipflow] job ${row.id} quarantined after ${MAX_ATTEMPTS} attempts`);
+  }
+}
+
 export function enqueueJob(params: {
   type: "process" | "render_clip";
   userId: string;
@@ -42,6 +82,7 @@ export function latestJob(projectId: string) {
 }
 
 function claimNextJob(): JobRow | null {
+  quarantineExhaustedJobs();
   const db = getDb();
   const row = db
     .prepare(
@@ -63,37 +104,50 @@ async function runJob(job: JobRow) {
   return processProjectJob(job.id);
 }
 
+/**
+ * Records a failed job once, so a claimed job can never stay "processing"
+ * forever. Used by both the inline loop and the external worker endpoint.
+ */
+function markFailed(job: JobRow, message: string) {
+  const db = getDb();
+  db.prepare(
+    "UPDATE processing_jobs SET status = 'failed', error_message = ?, stage = 'failed', updated_at = ? WHERE id = ?",
+  ).run(message, now(), job.id);
+  if (job.type === "render_clip" && job.clip_id) {
+    db.prepare(
+      "UPDATE clips SET status = 'ready', updated_at = ? WHERE id = ? AND status = 'rendering'",
+    ).run(now(), job.clip_id);
+  }
+  if (job.project_id) {
+    const project = db
+      .prepare("SELECT status FROM projects WHERE id = ?")
+      .get(job.project_id) as { status?: string } | undefined;
+    if (project && project.status !== "completed") {
+      db.prepare(
+        "UPDATE projects SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?",
+      ).run(message, now(), job.project_id);
+    }
+  }
+  console.error(`[clipflow] job ${job.id} failed: ${message}`);
+}
+
+/** Claims and runs one job, returning the failure message when it throws. */
+async function runClaimedJob(job: JobRow) {
+  try {
+    await runJob(job);
+    return null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Job failed.";
+    markFailed(job, message);
+    return message;
+  }
+}
+
 /** Processes at most one queued job. Returns true when work was done. */
 export async function pumpOnce(): Promise<boolean> {
   const job = claimNextJob();
   if (!job) return false;
-  try {
-    await runJob(job);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Job failed.";
-    const db = getDb();
-    db.prepare(
-      "UPDATE processing_jobs SET status = 'failed', error_message = ?, stage = 'failed', updated_at = ? WHERE id = ?",
-    ).run(message, now(), job.id);
-    if (job.type === "render_clip" && job.clip_id) {
-      db.prepare(
-        "UPDATE clips SET status = 'ready', updated_at = ? WHERE id = ? AND status = 'rendering'",
-      ).run(now(), job.clip_id);
-    }
-    if (job.project_id) {
-      const project = db
-        .prepare("SELECT status FROM projects WHERE id = ?")
-        .get(job.project_id) as { status?: string } | undefined;
-      if (project && project.status !== "completed") {
-        db.prepare("UPDATE projects SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?").run(
-          message,
-          now(),
-          job.project_id,
-        );
-      }
-    }
-    console.error(`[clipflow] job ${job.id} failed: ${message}`);
-  }
+  await runClaimedJob(job);
   return true;
 }
 
@@ -101,12 +155,14 @@ export function startInlineWorker() {
   if (config.workerMode !== "inline") return;
   if (typeof window !== "undefined") return;
   if (!globalThis.__clipflowWorker) {
-    // Jobs left "processing" by a restart are safe to retry once.
+    // Jobs left "processing" by a restart are retried, but only while they still
+    // have an attempt left; the rest are quarantined instead of looping forever.
+    quarantineExhaustedJobs();
     getDb()
       .prepare(
-        "UPDATE processing_jobs SET status = 'queued', stage = 'queued', updated_at = ? WHERE status = 'processing'",
+        "UPDATE processing_jobs SET status = 'queued', stage = 'queued', updated_at = ? WHERE status = 'processing' AND attempts < ?",
       )
-      .run(now());
+      .run(now(), MAX_ATTEMPTS);
     globalThis.__clipflowWorker = { running: false, timer: null };
     console.log("[clipflow] inline processing worker started");
   }
@@ -135,12 +191,8 @@ export function startInlineWorker() {
 export async function runExternalJob(): Promise<{ ran: boolean; jobId?: string; error?: string }> {
   const job = claimNextJob();
   if (!job) return { ran: false };
-  try {
-    await runJob(job);
-    return { ran: true, jobId: job.id };
-  } catch (error) {
-    return { ran: true, jobId: job.id, error: error instanceof Error ? error.message : "Job failed" };
-  }
+  const error = await runClaimedJob(job);
+  return error ? { ran: true, jobId: job.id, error } : { ran: true, jobId: job.id };
 }
 
 export function hasActiveJobs(userId: string) {

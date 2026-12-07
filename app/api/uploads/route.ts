@@ -26,6 +26,8 @@ export async function POST(req: Request) {
   const invalid = validateVideoFile(fileName, size, String(body.mime ?? ""), maxBytes);
   if (invalid) return fail(invalid, 400);
 
+  if (!Number.isInteger(size) || size <= 0) return fail("Invalid file size.");
+
   const options = parseProjectOptions(body, user.plan as PlanId, fileName.replace(/\.[^.]+$/, ""));
   const id = uid();
   const ext = (fileName.toLowerCase().match(/\.(mp4|mov|webm)$/)?.[0] ?? ".mp4") as string;
@@ -57,7 +59,6 @@ export async function POST(req: Request) {
   if (options.transcript) {
     fs.writeFileSync(workPath(id, "manual-transcript.txt"), options.transcript);
   }
-  if (!Number.isFinite(size) || size <= 0) return fail("Invalid file size.");
 
   return json(
     {
