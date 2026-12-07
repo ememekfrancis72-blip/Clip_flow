@@ -1,0 +1,176 @@
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+
+const DB_PATH = path.resolve(process.env.DATABASE_PATH || "data/clipflow.db");
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __clipflowDb: DatabaseSync | undefined;
+}
+
+function init(): DatabaseSync {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  const db = new DatabaseSync(DB_PATH);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      plan TEXT NOT NULL DEFAULT 'free',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      plan TEXT NOT NULL DEFAULT 'free',
+      status TEXT NOT NULL DEFAULT 'active',
+      credits_remaining INTEGER NOT NULL DEFAULT 0,
+      renewal_date TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      source_url TEXT,
+      original_video_key TEXT,
+      duration REAL,
+      width INTEGER,
+      height INTEGER,
+      file_size INTEGER,
+      status TEXT NOT NULL DEFAULT 'queued',
+      error_message TEXT,
+      thumbnail_key TEXT,
+      clip_length TEXT NOT NULL DEFAULT 'auto',
+      clip_count INTEGER NOT NULL DEFAULT 5,
+      aspect_ratio TEXT NOT NULL DEFAULT '9:16',
+      caption_preset TEXT NOT NULL DEFAULT 'bold',
+      transcription_source TEXT NOT NULL DEFAULT 'auto',
+      transcript_mode TEXT,
+      charged INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
+
+    CREATE TABLE IF NOT EXISTS transcripts (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      content TEXT NOT NULL,
+      timestamps TEXT NOT NULL,
+      language TEXT,
+      alignment TEXT NOT NULL DEFAULT 'word',
+      provider TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_transcripts_project ON transcripts(project_id);
+
+    CREATE TABLE IF NOT EXISTS clips (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      start_time REAL NOT NULL,
+      end_time REAL NOT NULL,
+      duration REAL NOT NULL,
+      transcript TEXT NOT NULL DEFAULT '',
+      engagement_score REAL NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      thumbnail_key TEXT,
+      video_key TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      settings TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_clips_project ON clips(project_id);
+    CREATE INDEX IF NOT EXISTS idx_clips_user ON clips(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS processing_jobs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      clip_id TEXT REFERENCES clips(id) ON DELETE CASCADE,
+      type TEXT NOT NULL DEFAULT 'process',
+      status TEXT NOT NULL DEFAULT 'queued',
+      stage TEXT NOT NULL DEFAULT 'queued',
+      progress INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_jobs_status ON processing_jobs(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_jobs_project ON processing_jobs(project_id);
+
+    CREATE TABLE IF NOT EXISTS exports (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+      kind TEXT NOT NULL,
+      clip_ids TEXT NOT NULL,
+      file_key TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      size INTEGER,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_ledger (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      project_id TEXT,
+      delta INTEGER NOT NULL,
+      balance INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      data TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+export function getDb(): DatabaseSync {
+  if (!globalThis.__clipflowDb) globalThis.__clipflowDb = init();
+  return globalThis.__clipflowDb;
+}
+
+export const now = () => new Date().toISOString();
+export const uid = () => crypto.randomUUID();
+
+export function toBool(v: unknown) {
+  return v === 1 || v === true;
+}

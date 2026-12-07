@@ -1,0 +1,461 @@
+import fs from "node:fs";
+import path from "node:path";
+import { getDb, now, uid } from "./db";
+import { planFor } from "./config";
+import { spendCredits } from "./auth";
+import { getUserSettings } from "./settings";
+import {
+  extractAudio,
+  makeThumbnail,
+  outputSize,
+  probe,
+  renderClip,
+  type MediaInfo,
+} from "./ffmpeg";
+import {
+  buildAss,
+  getPreset,
+  type AssOptions,
+} from "./subtitles";
+import {
+  detectMoments,
+  lengthRange,
+  transcriptTextForRange,
+} from "./moments";
+import {
+  cleanupWork,
+  ensureParent,
+  keys,
+  removeKey,
+  resolveKey,
+  workPath,
+} from "./storage";
+import {
+  loadTranscriptPayload,
+  parseManualTranscript,
+  transcribe,
+  wordsForPayload,
+} from "./transcribe";
+import type {
+  ClipRow,
+  ClipSettings,
+  ProjectRow,
+  TranscriptPayload,
+} from "./types";
+
+type JobContext = {
+  jobId: string;
+  stage: (stage: string, progress: number) => void;
+};
+
+function jobUpdate(jobId: string, patch: Record<string, string | number | null>) {
+  const entries = Object.entries(patch);
+  if (!entries.length) return;
+  const assignments = entries.map(([key]) => `${key} = ?`).join(", ");
+  getDb()
+    .prepare(`UPDATE processing_jobs SET ${assignments}, updated_at = ? WHERE id = ?`)
+    .run(...entries.map(([, value]) => value), now(), jobId);
+}
+
+function projectUpdate(id: string, patch: Record<string, string | number | null>) {
+  const entries = Object.entries(patch);
+  if (!entries.length) return;
+  const assignments = entries.map(([key]) => `${key} = ?`).join(", ");
+  getDb()
+    .prepare(`UPDATE projects SET ${assignments}, updated_at = ? WHERE id = ?`)
+    .run(...entries.map(([, value]) => value), now(), id);
+}
+
+function getProject(id: string) {
+  return getDb().prepare("SELECT * FROM projects WHERE id = ?").get(id) as ProjectRow | undefined;
+}
+
+function getClip(id: string) {
+  return getDb().prepare("SELECT * FROM clips WHERE id = ?").get(id) as ClipRow | undefined;
+}
+
+function latestTranscript(projectId: string): TranscriptPayload | null {
+  const row = getDb()
+    .prepare("SELECT timestamps FROM transcripts WHERE project_id = ? ORDER BY created_at DESC LIMIT 1")
+    .get(projectId) as { timestamps: string } | undefined;
+  if (!row) return null;
+  try {
+    return loadTranscriptPayload(row.timestamps);
+  } catch {
+    return null;
+  }
+}
+
+function saveTranscript(projectId: string, payload: TranscriptPayload) {
+  getDb().prepare("DELETE FROM transcripts WHERE project_id = ?").run(projectId);
+  getDb()
+    .prepare(
+      "INSERT INTO transcripts (id, project_id, content, timestamps, language, alignment, provider, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(
+      uid(),
+      projectId,
+      payload.text,
+      JSON.stringify(payload),
+      payload.language,
+      payload.alignment,
+      payload.provider,
+      now(),
+    );
+}
+
+function effectiveSettings(project: ProjectRow, clip: ClipRow): ClipSettings {
+  const user = getUserSettings(clip.user_id);
+  const plan = planFor(
+    (getDb().prepare("SELECT plan FROM users WHERE id = ?").get(clip.user_id) as { plan?: string })
+      ?.plan,
+  );
+  let stored: ClipSettings = {};
+  try {
+    stored = JSON.parse(clip.settings) as ClipSettings;
+  } catch {
+    stored = {};
+  }
+  const resolution = Math.min(
+    Number(stored.resolution ?? user.defaultResolution) || 1080,
+    plan.maxExportHeight,
+  ) as 720 | 1080;
+  return {
+    aspectRatio: stored.aspectRatio ?? project.aspect_ratio ?? user.defaultAspect,
+    resolution: resolution >= 1080 ? 1080 : 720,
+    captionPreset: stored.captionPreset ?? project.caption_preset ?? user.defaultCaption,
+    captionPosition: stored.captionPosition ?? user.captionPosition,
+    captionSize: stored.captionSize ?? user.captionSize,
+    captionColor: stored.captionColor ?? user.captionColor,
+    highlightColor: stored.highlightColor ?? user.highlightColor,
+    background: stored.background ?? user.background,
+    cropX: stored.cropX ?? 0,
+    cropY: stored.cropY ?? 0,
+    volume: stored.volume ?? user.volume ?? 1,
+    normalizeAudio: stored.normalizeAudio ?? user.normalizeAudio,
+    watermark: stored.watermark ?? user.watermarkEnabled,
+    watermarkPosition: stored.watermarkPosition ?? user.watermarkPosition,
+    watermarkKey: stored.watermarkKey ?? user.logoKey ?? undefined,
+    trimStart: stored.trimStart ?? 0,
+    trimEnd: stored.trimEnd ?? 0,
+    captionText: stored.captionText ?? "",
+  };
+}
+
+/** Renders one clip (used for the initial pipeline and for editor re-renders). */
+export async function renderClipRow(
+  clipId: string,
+  opts: { onProgress?: (fraction: number) => void } = {},
+): Promise<{ videoKey: string; thumbnailKey: string }> {
+  const clip = getClip(clipId);
+  if (!clip) throw new Error("Clip not found.");
+  const project = getProject(clip.project_id);
+  if (!project || !project.original_video_key) throw new Error("The source video is missing.");
+  const source = resolveKey(project.original_video_key);
+  if (!fs.existsSync(source)) throw new Error("The source video file no longer exists.");
+
+  const settings = effectiveSettings(project, clip);
+  const transcript = latestTranscript(project.id);
+  const info: MediaInfo = await probe(source);
+
+  const trimStart = Math.max(0, settings.trimStart ?? 0);
+  const trimEnd = Math.max(0, settings.trimEnd ?? 0);
+  const start = Math.min(clip.start_time + trimStart, clip.end_time - 1);
+  const end = Math.max(start + 1, clip.end_time - trimEnd);
+  if (start < 0 || end > info.duration + 0.05) {
+    throw new Error("Clip timestamps fall outside the source video.");
+  }
+
+  const aspect = settings.aspectRatio ?? "9:16";
+  const quality = settings.resolution === 720 ? 720 : 1080;
+  const output = outputSize(aspect, quality);
+
+  const words = transcript ? wordsForPayload(transcript) : [];
+  const captionOpts: AssOptions = {
+    words,
+    start,
+    end,
+    preset: settings.captionPreset ?? "bold",
+    width: output.width,
+    height: output.height,
+    position: settings.captionPosition,
+    size: settings.captionSize,
+    primaryColor: settings.captionColor,
+    highlightColor: settings.highlightColor,
+    captionText: settings.captionText,
+  };
+  const assPath = workPath(clip.id, `captions-${Date.now()}.ass`);
+  fs.writeFileSync(assPath, buildAss(captionOpts), "utf8");
+
+  const watermarkPath =
+    settings.watermark && settings.watermarkKey && fs.existsSync(resolveKey(settings.watermarkKey))
+      ? resolveKey(settings.watermarkKey)
+      : undefined;
+
+  const tmpOutput = workPath(clip.id, `render-${Date.now()}.mp4`);
+  await renderClip({
+    input: source,
+    output: tmpOutput,
+    start,
+    end,
+    aspect,
+    quality,
+    sourceWidth: info.width,
+    sourceHeight: info.height,
+    hasAudio: info.hasAudio,
+    subtitlesPath: assPath,
+    background: settings.background,
+    cropX: settings.cropX,
+    cropY: settings.cropY,
+    volume: settings.volume,
+    normalizeAudio: settings.normalizeAudio,
+    watermarkPath,
+    watermarkPosition: settings.watermarkPosition,
+    onProgress: opts.onProgress,
+  });
+
+  const probeOut = await probe(tmpOutput);
+  if (!probeOut.duration || probeOut.duration < 0.5) {
+    throw new Error("The rendered clip is empty; rendering was rejected.");
+  }
+
+  const videoKey = keys.clipVideo(clip.user_id, clip.id);
+  const finalPath = resolveKey(videoKey);
+  ensureParent(finalPath);
+  fs.renameSync(tmpOutput, finalPath);
+
+  const thumbnailKey = keys.clipThumb(clip.user_id, clip.id);
+  const thumbPath = resolveKey(thumbnailKey);
+  ensureParent(thumbPath);
+  await makeThumbnail(finalPath, Math.min(2, probeOut.duration / 2), thumbPath);
+
+  getDb()
+    .prepare(
+      "UPDATE clips SET video_key = ?, thumbnail_key = ?, status = 'rendered', settings = ?, updated_at = ? WHERE id = ?",
+    )
+    .run(
+      videoKey,
+      thumbnailKey,
+      JSON.stringify({ ...settings, trimStart, trimEnd }),
+      now(),
+      clip.id,
+    );
+
+  // Remove temporary artifacts for this clip.
+  for (const dir of [path.dirname(tmpOutput), path.dirname(assPath)]) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return { videoKey, thumbnailKey };
+}
+
+export async function processProjectJob(jobId: string) {
+  const db = getDb();
+  const job = db.prepare("SELECT * FROM processing_jobs WHERE id = ?").get(jobId) as
+    | { id: string; project_id: string; user_id: string }
+    | undefined;
+  if (!job) throw new Error("Job not found.");
+  const project = getProject(job.project_id);
+  if (!project) throw new Error("Project not found.");
+
+  const ctx: JobContext = {
+    jobId,
+    stage: (stage, progress) => {
+      jobUpdate(jobId, { stage, progress: Math.max(0, Math.min(99, Math.round(progress))) });
+    },
+  };
+
+  projectUpdate(project.id, { status: "processing", error_message: null });
+  ctx.stage("analyzing", 5);
+
+  try {
+    const source = resolveKey(project.original_video_key!);
+    if (project.source_type === "url" && !fs.existsSync(source)) {
+      ctx.stage("importing", 3);
+      if (!project.source_url) throw new Error("This project has no source URL to import.");
+      ensureParent(source);
+      const { importVideoUrl } = await import("./import-video");
+      await importVideoUrl(project.source_url, source);
+    }
+    if (!fs.existsSync(source)) throw new Error("The uploaded source file is missing.");
+
+    const info = await probe(source);
+    if (info.duration > 3 * 60 * 60) {
+      throw new Error("Videos longer than 3 hours are not supported in this environment.");
+    }
+    if (!project.duration) {
+      projectUpdate(project.id, {
+        duration: info.duration,
+        width: info.width,
+        height: info.height,
+        file_size: info.size,
+      });
+      project.duration = info.duration;
+    }
+    if (!project.thumbnail_key) {
+      const thumbKey = keys.projectThumb(project.user_id, project.id);
+      const thumbPath = resolveKey(thumbKey);
+      ensureParent(thumbPath);
+      await makeThumbnail(source, Math.min(3, info.duration / 5), thumbPath);
+      projectUpdate(project.id, { thumbnail_key: thumbKey });
+    }
+
+    if (!project.charged) {
+      const minutes = Math.max(1, Math.ceil(info.duration / 60));
+      const spend = spendCredits(
+        project.user_id,
+        minutes,
+        `Processed “${project.title}”`,
+        project.id,
+      );
+      if (!spend.ok) {
+        throw new Error(
+          `Not enough credits. This video needs ${minutes} credits and you have ${spend.remaining}.`,
+        );
+      }
+      projectUpdate(project.id, { charged: 1 });
+    }
+
+    let transcript = latestTranscript(project.id);
+    if (!transcript) {
+      if (!info.hasAudio) {
+        throw new Error("This video has no audio track, so no speech can be analysed.");
+      }
+      ctx.stage("transcribing", 15);
+      const audioPath = workPath(project.id, "audio.flac");
+      await extractAudio(source, audioPath);
+      transcript = await transcribe(audioPath, info.duration, path.dirname(audioPath));
+      saveTranscript(project.id, transcript);
+      removeKey(keys.work(project.id, "audio.flac"));
+      ctx.stage("transcribing", 40);
+    } else {
+      ctx.stage("transcribing", 40);
+    }
+
+    const userPlan = planFor(
+      (db.prepare("SELECT plan FROM users WHERE id = ?").get(project.user_id) as { plan?: string })
+        ?.plan,
+    );
+    const requestedCount = Math.min(Math.max(1, project.clip_count || 5), userPlan.maxClips);
+
+    ctx.stage("finding_moments", 50);
+    const detection = await detectMoments({
+      transcript,
+      duration: info.duration,
+      count: requestedCount,
+      lengthId: project.clip_length,
+    });
+    if (!detection.candidates.length) {
+      throw new Error("No suitable moments were found in this video.");
+    }
+    projectUpdate(project.id, { transcript_mode: detection.engine });
+    ctx.stage("finding_moments", 60);
+
+    db.prepare("DELETE FROM clips WHERE project_id = ?").run(project.id);
+
+    let rendered = 0;
+    let failed = 0;
+    let lastError = "";
+    const total = detection.candidates.length;
+
+    for (let i = 0; i < detection.candidates.length; i += 1) {
+      const candidate = detection.candidates[i];
+      const clipId = uid();
+      const clipSettings: ClipSettings = {
+        aspectRatio: project.aspect_ratio,
+        captionPreset: project.caption_preset,
+        resolution: userPlan.maxExportHeight >= 1080 ? 1080 : 720,
+      };
+      db.prepare(
+        `INSERT INTO clips (id, project_id, user_id, title, description, start_time, end_time, duration, transcript, engagement_score, reason, status, settings, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rendering', ?, ?, ?)`,
+      ).run(
+        clipId,
+        project.id,
+        project.user_id,
+        candidate.title,
+        candidate.description,
+        candidate.start,
+        candidate.end,
+        Math.round((candidate.end - candidate.start) * 100) / 100,
+        transcriptTextForRange(transcript, candidate.start, candidate.end),
+        candidate.score,
+        candidate.reason,
+        JSON.stringify(clipSettings),
+        now(),
+        now(),
+      );
+
+      const base = 60;
+      const span = 35;
+      try {
+        await renderClipRow(clipId, {
+          onProgress: (fraction) => {
+            ctx.stage("rendering", base + (span * (i + fraction)) / total);
+          },
+        });
+        rendered += 1;
+      } catch (error) {
+        failed += 1;
+        lastError = error instanceof Error ? error.message : "Rendering failed.";
+        db.prepare("UPDATE clips SET status = 'failed', updated_at = ? WHERE id = ?").run(
+          now(),
+          clipId,
+        );
+      }
+    }
+
+    if (!rendered) {
+      throw new Error(`Clip rendering failed for every moment. ${lastError}`);
+    }
+
+    cleanupWork(project.id);
+    jobUpdate(jobId, { stage: "completed", progress: 100, status: "completed" });
+    projectUpdate(project.id, {
+      status: "completed",
+      error_message: failed ? `${failed} clip(s) could not be rendered: ${lastError}` : null,
+    });
+    return { clips: rendered, engine: detection.engine, fallbackReason: detection.fallbackReason };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Processing failed.";
+    cleanupWork(project.id);
+    projectUpdate(project.id, { status: "failed", error_message: message });
+    jobUpdate(jobId, { status: "failed", error_message: message, stage: "failed" });
+    throw error;
+  }
+}
+
+export async function processRenderJob(jobId: string) {
+  const db = getDb();
+  const job = db.prepare("SELECT * FROM processing_jobs WHERE id = ?").get(jobId) as
+    | { id: string; clip_id: string | null }
+    | undefined;
+  if (!job?.clip_id) throw new Error("Render job is missing its clip.");
+  const clip = getClip(job.clip_id);
+  if (!clip) throw new Error("Clip not found.");
+
+  jobUpdate(jobId, { stage: "rendering", progress: 10 });
+  db.prepare("UPDATE clips SET status = 'rendering', updated_at = ? WHERE id = ?").run(
+    now(),
+    clip.id,
+  );
+  try {
+    await renderClipRow(clip.id, {
+      onProgress: (fraction) => {
+        jobUpdate(jobId, { progress: Math.min(95, Math.round(10 + fraction * 85)) });
+      },
+    });
+    jobUpdate(jobId, { status: "completed", stage: "completed", progress: 100 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Rendering failed.";
+    db.prepare("UPDATE clips SET status = 'ready', updated_at = ? WHERE id = ?").run(now(), clip.id);
+    jobUpdate(jobId, { status: "failed", stage: "failed", error_message: message });
+    throw error;
+  }
+}
+
+export { saveTranscript, latestTranscript, lengthRange, transcriptTextForRange, getPreset };

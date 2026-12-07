@@ -1,0 +1,130 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+
+export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "ClipFlow";
+
+const num = (v: string | undefined, fallback: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+export const config = {
+  appName: APP_NAME,
+  appUrl: process.env.APP_URL || "http://localhost:3002",
+  maxUploadMb: num(process.env.MAX_UPLOAD_MB, 500),
+  maxDurationSeconds: num(process.env.MAX_DURATION_SECONDS, 3 * 60 * 60),
+  workerMode: (process.env.WORKER_MODE === "external" ? "external" : "inline") as
+    | "inline"
+    | "external",
+  openaiKey: process.env.OPENAI_API_KEY || "",
+  openaiBaseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
+  openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
+  openaiTranscribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || "whisper-1",
+  whisperCmd: process.env.WHISPER_CMD || "",
+  storageDir: path.resolve(process.env.STORAGE_DIR || "storage"),
+  paystackKey: process.env.PAYSTACK_SECRET_KEY || "",
+};
+
+export const freeCredits = num(process.env.FREE_MONTHLY_CREDITS, 120);
+export const proCredits = num(process.env.PRO_MONTHLY_CREDITS, 1200);
+
+export type PlanId = "free" | "pro";
+
+export const PLANS: Record<
+  PlanId,
+  {
+    id: PlanId;
+    name: string;
+    price: number;
+    currency: string;
+    credits: number;
+    maxClips: number;
+    maxExportHeight: number;
+    captionPresets: number;
+    description: string;
+    features: string[];
+  }
+> = {
+  free: {
+    id: "free",
+    name: "Free",
+    price: 0,
+    currency: "USD",
+    credits: freeCredits,
+    maxClips: 3,
+    maxExportHeight: 720,
+    captionPresets: 3,
+    description: "Try the full pipeline with a small monthly allowance.",
+    features: [
+      `${freeCredits} processing credits / month (1 credit = 1 video minute)`,
+      "Up to 3 clips per project",
+      "720p MP4 exports",
+      "3 caption presets",
+      "Center-reframe to 9:16",
+    ],
+  },
+  pro: {
+    id: "pro",
+    name: "Pro",
+    price: 19,
+    currency: "USD",
+    credits: proCredits,
+    maxClips: 15,
+    maxExportHeight: 1080,
+    captionPresets: 6,
+    description: "For creators publishing short-form video every week.",
+    features: [
+      `${proCredits} processing credits / month`,
+      "Up to 15 clips per project",
+      "1080p MP4 exports",
+      "All 6 caption presets + custom styling",
+      "Manual reframe positioning and watermark",
+      "Priority processing queue",
+    ],
+  },
+};
+
+export function planFor(id: string | null | undefined) {
+  return PLANS[id === "pro" ? "pro" : "free"];
+}
+
+/** Diagnostics surfaced in the UI so demo/heuristic mode is never disguised. */
+export function providerStatus() {
+  const transcription = config.openaiKey
+    ? "openai"
+    : config.whisperCmd
+      ? "local-whisper"
+      : "manual";
+  const moments = config.openaiKey ? "llm" : "heuristic";
+  return {
+    transcription,
+    moments,
+    payments: config.paystackKey ? "paystack" : "unconfigured",
+    mode: config.openaiKey ? "ai" : "heuristic",
+    workerMode: config.workerMode,
+  } as const;
+}
+
+let cachedSecret: string | null = null;
+
+/** Persistent dev secret, so sessions and media signatures survive restarts. */
+export function appSecret(): string {
+  const fromEnv = process.env.SESSION_SECRET;
+  if (fromEnv) return fromEnv;
+  if (cachedSecret) return cachedSecret;
+  const dataDir = path.resolve("data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const file = path.join(dataDir, ".clipflow-secret");
+  if (fs.existsSync(file)) {
+    cachedSecret = fs.readFileSync(file, "utf8").trim();
+  } else {
+    cachedSecret = crypto.randomBytes(48).toString("hex");
+    fs.writeFileSync(file, cachedSecret, { mode: 0o600 });
+  }
+  return cachedSecret;
+}
+
+export function signingSecret(): string {
+  return process.env.SIGNING_SECRET || appSecret();
+}

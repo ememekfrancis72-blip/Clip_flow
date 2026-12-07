@@ -1,0 +1,157 @@
+# ClipFlow
+
+AI-assisted video clipping and repurposing. Upload a long video (or import a direct URL), get
+transcribed, scored, captioned vertical clips rendered as real MP4 files — then edit and download
+them. Built as a self-contained SaaS app: Next.js 15, TypeScript, SQLite, FFmpeg.
+
+> Product name is configurable with `NEXT_PUBLIC_APP_NAME`. The default UI copy says “ClipFlow”.
+
+---
+
+## Quick start
+
+```bash
+npm install            # also copies bundled FFmpeg/ffprobe into ./bin
+npm run dev            # http://localhost:3002
+```
+
+Production:
+
+```bash
+npm run build
+npm start
+```
+
+Requirements: Node 20.11+ (developed on Node 24), ~700 MB disk for dependencies + binaries.
+No system FFmpeg or root access needed — the static binaries come from npm.
+
+A server-side `.env.local` enables AI and payments:
+
+```bash
+cp .env.example .env.local
+```
+
+Without any keys the app is fully usable with a pasted transcript (heuristic moment detection),
+real FFmpeg rendering and real downloads. The UI always shows which mode is active.
+
+## What actually works
+
+| Area | Implementation |
+| --- | --- |
+| Auth | Email + password, scrypt hashes, http-only signed session cookies, password reset tokens, per-user isolation |
+| Uploads | MP4/MOV/WebM, size + MIME validation, 6 MB resumable chunks, progress, ffprobe metadata, cover thumbnail |
+| Sources | File upload and direct `http(s)` video URLs (SSRF guarded). YouTube/Drive deliberately unsupported |
+| Transcription | OpenAI verbose transcription with word timestamps (chunked for long audio), local Whisper CLI adapter, or manual SRT/VTT/plain text |
+| Moment detection | LLM JSON ranking when `OPENAI_API_KEY` is set; otherwise deterministic transcript scoring (hooks, questions, numbers, emotion, story, resolution). Timestamps validated/clamped |
+| Rendering | FFmpeg H.264 + AAC, 720p/1080p, 9:16 / 16:9 / 1:1 / 4:5, crop-fill or blurred-fit, loudnorm, volume, logo watermark, burned-in ASS captions |
+| Captions | Six presets, active-word highlight, position/size/colour/highlight colour, editable text override |
+| Editor | Trim, captions, aspect, resolution, framing, fill mode, audio, watermark; re-renders through the queue |
+| Library | Search, sort, multi-select, individual download, ZIP export, delete, re-render |
+| Background jobs | SQLite-backed queue with stages and progress; survives page refresh; resumes after restart; external-worker adapter |
+| Billing | Plans/credits, usage ledger, Paystack checkout + signature-verified webhook (disabled without keys) |
+| Security | Signed expiring media URLs, ownership checks, rate limits, same-origin checks, server-only secrets |
+
+Deliberately **not** implemented (and labelled in-app): smart face tracking, b-roll insertion, noise
+reduction, email delivery, YouTube/Drive import, self-serve billing portal.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_APP_NAME` | `ClipFlow` | Display name |
+| `APP_URL` | `http://localhost:3002` | Base URL for billing redirects / reset links |
+| `SESSION_SECRET` | auto-generated to `data/.clipflow-secret` | Session cookie + media signing |
+| `SIGNING_SECRET` | falls back to `SESSION_SECRET` | Media URL signing |
+| `OPENAI_API_KEY` | — | Transcription + LLM moment detection |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Moment-ranking model |
+| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Transcription model |
+| `WHISPER_CMD` | — | Local Whisper command using `{audio}` and `{output}` placeholders |
+| `WORKER_MODE` | `inline` | `inline` or `external` |
+| `WORKER_SECRET` | — | Bearer token for `POST /api/worker/run` |
+| `PAYSTACK_SECRET_KEY` | — | Pro checkout + webhook verification |
+| `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Pro price in NGN (minor units added automatically) |
+| `MAX_UPLOAD_MB` | `500` | Upload/import limit |
+| `FREE_MONTHLY_CREDITS` / `PRO_MONTHLY_CREDITS` | `120` / `1200` | Plan allowances |
+| `STORAGE_DIR` | `storage` | Media root |
+| `DATABASE_PATH` | `data/clipflow.db` | SQLite file |
+
+Never commit `.env.local`. Keys are only read on the server.
+
+## Architecture
+
+```
+app/                     routes (marketing, auth, dashboard, API)
+components/              design system + feature UI
+lib/
+  db.ts                  SQLite schema + singleton
+  auth.ts                sessions, scrypt, credits
+  storage.ts             keys, signed URLs, cleanup
+  ffmpeg.ts              probe, crop math, render, thumbnails
+  subtitles.ts           presets + ASS generator
+  transcribe.ts          OpenAI / local Whisper / manual adapters
+  moments.ts             LLM + heuristic detection, validation
+  pipeline.ts            project + clip render pipeline
+  queue.ts               SQLite job queue, inline worker
+  import-video.ts        SSRF-guarded direct URL import
+  settings.ts            per-user defaults
+tests/e2e.mjs            end-to-end API test
+data/                    SQLite (git-ignored)
+storage/                 uploads, clips, thumbs, work (git-ignored)
+bin/                     bundled ffmpeg/ffprobe (git-ignored)
+```
+
+### Processing pipeline
+
+1. Upload chunks to `storage/uploads/<user>/<project>/source.*`, then probe and enqueue.
+2. `audio.flac` is extracted; transcription produces segments + word timestamps (or uses the pasted transcript).
+3. Moments are ranked (AI or heuristic); every start/end is clamped to the video duration and checked for minimum length.
+4. Per clip: crop/scale filter graph → ASS subtitles → audio filter → optional logo → H.264/AAC MP4.
+5. Each output is probed again; only then is the clip marked `rendered` and the project `completed`.
+6. Temporary work files are removed; sources are kept for editor re-renders until the project is deleted.
+
+Credits: 1 credit per source minute, charged once when processing starts. Re-renders are free.
+
+## Data model
+
+`users`, `subscriptions`, `sessions`, `password_resets`, `projects`, `transcripts`, `clips`,
+`processing_jobs`, `exports`, `credit_ledger`, `user_settings`. Foreign keys with cascade deletes,
+indexes on user/project/status columns. Access is enforced in every query with the session user id;
+there is no client-supplied user id.
+
+## Testing
+
+The end-to-end test needs a running server and a sample video:
+
+```bash
+# 3-minute test source
+./bin/ffmpeg -y -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=180" \
+  -f lavfi -i "sine=frequency=330:duration=180" \
+  -c:v libx264 -preset ultrafast -crf 30 -c:a aac -pix_fmt yuv420p -shortest /tmp/cf-test/sample.mp4
+
+node tests/e2e.mjs
+```
+
+It covers signup, upload, metadata, transcript ingestion, processing, timestamp validation, download,
+Range playback, signed-URL tampering, editor re-render, ZIP export, cross-user isolation and invalid
+file rejection. A transcript fixture lives at `/tmp/cf-test/transcript.srt` (see the test for the path).
+
+## Deployment
+
+This app needs a persistent Node process with FFmpeg and a writable volume. It cannot run on
+Cloudflare Workers / serverless functions. On one instance the inline worker is enough; for multiple
+instances run:
+
+```bash
+WORKER_MODE=external WORKER_SECRET=… npm start     # web
+curl -X POST -H "Authorization: Bearer $WORKER_SECRET" https://app/api/worker/run  # worker loop
+```
+
+Both processes must share storage and the database. For horizontal scaling replace `lib/db.ts`
+(Postgres/Supabase) and `lib/storage.ts` (S3/R2) — the rest of the app is agnostic.
+
+Set `APP_URL` to the public origin when running behind a reverse proxy. State-changing requests
+accept the browser's `Sec-Fetch-Site: same-origin` signal, then fall back to comparing `Origin`
+against `Host`, `X-Forwarded-Host`, `APP_URL` and the request URL — so a proxy that rewrites `Host`
+does not break sign-in, uploads or editor saves.
+
+See [ENVIRONMENT_REPORT.md](ENVIRONMENT_REPORT.md) for this machine's specifics and limitations.

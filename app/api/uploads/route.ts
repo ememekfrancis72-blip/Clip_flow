@@ -1,0 +1,72 @@
+import { getDb, now, uid } from "@/lib/db";
+import fs from "node:fs";
+import { getCurrentUser } from "@/lib/auth";
+import { fail, isSameOrigin, json } from "@/lib/api";
+import { config } from "@/lib/config";
+import { parseProjectOptions, validateVideoFile } from "@/lib/project-options";
+import { ensureParent, keys, resolveKey, workPath } from "@/lib/storage";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+import type { PlanId } from "@/lib/config";
+
+export async function POST(req: Request) {
+  if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
+  const user = await getCurrentUser();
+  if (!user) return fail("Sign in to upload a video.", 401);
+  const limit = rateLimit(`upload:${clientIp(req)}`, 20, 60 * 60_000);
+  if (!limit.ok) return fail("Upload limit reached. Try again later.", 429);
+
+  const body = (await req.json().catch(() => null)) as
+    | (Record<string, unknown> & { fileName?: string; size?: number; mime?: string })
+    | null;
+  if (!body) return fail("Invalid upload request.");
+
+  const fileName = String(body.fileName ?? "video.mp4");
+  const size = Number(body.size);
+  const maxBytes = config.maxUploadMb * 1024 * 1024;
+  const invalid = validateVideoFile(fileName, size, String(body.mime ?? ""), maxBytes);
+  if (invalid) return fail(invalid, 400);
+
+  const options = parseProjectOptions(body, user.plan as PlanId, fileName.replace(/\.[^.]+$/, ""));
+  const id = uid();
+  const ext = (fileName.toLowerCase().match(/\.(mp4|mov|webm)$/)?.[0] ?? ".mp4") as string;
+  const sourceKey = keys.source(user.id, id, ext);
+
+  getDb()
+    .prepare(
+      `INSERT INTO projects (id, user_id, title, source_type, original_video_key, file_size, status, clip_length, clip_count, aspect_ratio, caption_preset, transcript_mode, created_at, updated_at)
+       VALUES (?, ?, ?, 'upload', ?, ?, 'uploading', ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      user.id,
+      options.title,
+      sourceKey,
+      size,
+      options.clipLength,
+      options.clipCount,
+      options.aspectRatio,
+      options.captionPreset,
+      options.transcript ? "manual" : null,
+      now(),
+      now(),
+    );
+
+  const target = resolveKey(sourceKey);
+  ensureParent(target);
+  const chunkSize = 6 * 1024 * 1024;
+  if (options.transcript) {
+    fs.writeFileSync(workPath(id, "manual-transcript.txt"), options.transcript);
+  }
+  if (!Number.isFinite(size) || size <= 0) return fail("Invalid file size.");
+
+  return json(
+    {
+      uploadId: id,
+      projectId: id,
+      chunkSize,
+      totalChunks: Math.ceil(size / chunkSize),
+      transcript: options.transcript || null,
+    },
+    201,
+  );
+}

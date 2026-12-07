@@ -1,0 +1,35 @@
+{
+  "name": "clipflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ClipFlow — AI video clipping and repurposing platform",
+  "scripts": {
+    "dev": "next dev -H 0.0.0.0 -p 3002",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0 -p 3002",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "postinstall": "bash scripts/setup-binaries.sh",
+    "setup:binaries": "bash scripts/setup-binaries.sh",
+    "db:init": "node scripts/init-db.mjs"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0",
+    "lucide-react": "^0.468.0",
+    "next": "15.1.6",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.3",
+    "@types/node": "^22.10.5",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "tailwindcss": "^4.0.0",
+    "@tailwindcss/postcss": "^4.0.0",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,116 @@
+export type AspectRatio = "9:16" | "16:9" | "1:1" | "4:5";
+export type CaptionPreset =
+  | "clean"
+  | "bold"
+  | "minimal"
+  | "podcast"
+  | "highlight"
+  | "social";
+
+export type Word = { word: string; start: number; end: number };
+export type Segment = {
+  start: number;
+  end: number;
+  text: string;
+  words?: Word[];
+};
+export type TranscriptPayload = {
+  text: string;
+  language: string;
+  segments: Segment[];
+  words?: Word[];
+  alignment: "word" | "segment" | "estimated";
+  provider: string;
+};
+
+export type ClipSettings = {
+  trimStart?: number;
+  trimEnd?: number;
+  aspectRatio?: AspectRatio;
+  resolution?: 720 | 1080;
+  captionPreset?: CaptionPreset;
+  captionText?: string;
+  captionPosition?: "top" | "middle" | "bottom";
+  captionSize?: number; // 0.7 - 1.4
+  captionColor?: string;
+  highlightColor?: string;
+  background?: "none" | "blur";
+  cropX?: number; // -1..1
+  cropY?: number; // -1..1
+  volume?: number; // 0..2
+  normalizeAudio?: boolean;
+  watermark?: boolean;
+  watermarkPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  watermarkKey?: string;
+};
+
+export type SourceType = "upload" | "url" | "youtube" | "gdrive";
+
+export type ProjectRow = {
+  id: string;
+  user_id: string;
+  title: string;
+  source_type: SourceType;
+  source_url: string | null;
+  original_video_key: string | null;
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  file_size: number | null;
+  status: string;
+  error_message: string | null;
+  thumbnail_key: string | null;
+  clip_length: string;
+  clip_count: number;
+  aspect_ratio: AspectRatio;
+  caption_preset: CaptionPreset;
+  transcription_source: string;
+  transcript_mode: string | null;
+  charged: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ClipRow = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  title: string;
+  description: string;
+  start_time: number;
+  end_time: number;
+  duration: number;
+  transcript: string;
+  engagement_score: number;
+  reason: string;
+  thumbnail_key: string | null;
+  video_key: string | null;
+  status: string;
+  settings: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type JobRow = {
+  id: string;
+  project_id: string | null;
+  user_id: string;
+  clip_id: string | null;
+  type: string;
+  status: string;
+  stage: string;
+  progress: number;
+  error_message: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserRow = {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  plan: string;
+  created_at: string;
+};
