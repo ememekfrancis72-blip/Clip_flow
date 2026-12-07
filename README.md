@@ -2,7 +2,7 @@
 
 AI-assisted video clipping and repurposing. Upload a long video (or import a direct URL), get
 transcribed, scored, captioned vertical clips rendered as real MP4 files — then edit and download
-them. Built as a self-contained SaaS app: Next.js 15, TypeScript, SQLite, FFmpeg.
+them. Built as a self-contained SaaS app: Next.js 16, TypeScript, SQLite, FFmpeg.
 
 > Product name is configurable with `NEXT_PUBLIC_APP_NAME`. The default UI copy says “ClipFlow”.
 

@@ -11,3 +11,6 @@ bin
 *.log
 tsconfig.tsbuildinfo
 next-env.d.ts
+/freebuff-sites-build/
+/.open-next/
+/.wrangler/

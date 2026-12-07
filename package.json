@@ -5,7 +5,7 @@
   "description": "ClipFlow — AI video clipping and repurposing platform",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3002",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start -H 0.0.0.0 -p 3002",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
@@ -18,18 +18,20 @@
     "ffmpeg-static": "^5.2.0",
     "ffprobe-static": "^3.1.0",
     "lucide-react": "^0.468.0",
-    "next": "15.1.6",
-    "react": "19.0.0",
-    "react-dom": "19.0.0",
+    "next": "16.5.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.20.12",
+    "@tailwindcss/postcss": "^4.0.0",
     "@types/archiver": "^6.0.3",
     "@types/node": "^22.10.5",
     "@types/react": "^19.0.7",
     "@types/react-dom": "^19.0.3",
     "tailwindcss": "^4.0.0",
-    "@tailwindcss/postcss": "^4.0.0",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "wrangler": "4.148.0"
   }
 }

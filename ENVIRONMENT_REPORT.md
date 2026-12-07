@@ -8,7 +8,7 @@ Captured at the start of development (2026-12-06) inside the Freebuff cloud work
 | Check | Result |
 | --- | --- |
 | Existing project files | None (empty worktree, only a `.git` pointer). Nothing was replaced or deleted. |
-| Framework / language | None pre-existing. Built with **Next.js 15 (App Router) + TypeScript + Tailwind CSS 4**. |
+| Framework / language | None pre-existing. Built with **Next.js (App Router) + TypeScript + Tailwind CSS 4**; upgraded to Next.js 16.5.0 when the Freebuff Sites OpenNext adapter required 15.5.28+ / 16.4.1+. `npm run build` uses `next build --webpack` because OpenNext does not support Turbopack output. |
 | Node.js | `v24.22.1` |
 | npm | `11.19.1` |
 | Python | `3.12.3` (not used by the app) |
@@ -48,7 +48,8 @@ Captured at the start of development (2026-12-06) inside the Freebuff cloud work
 
 ## 4. Deployment limitations
 
-- **Freebuff Sites / Cloudflare Workers cannot host this app.** It needs a long-running Node process, FFmpeg child processes, a persistent filesystem for uploads/renders, and SQLite. Use a container or VM (Fly.io, Railway, Render, a VPS, Cloud Run with a worker + object storage).
+- **Freebuff Sites / Cloudflare Workers cannot host this app.** It needs a long-running Node process, FFmpeg child processes, a persistent filesystem for uploads/renders, and SQLite. Use a container or VM (Fly.io, Railway, Render, a VPS, Cloud Run with a worker + object storage or D1).
+- Measured, not assumed: `@opennextjs/cloudflare` bundles the app (Next 16.5.0, webpack build) but the Worker cannot execute it. In workerd with `nodejs_compat`, `new DatabaseSync()` from `node:sqlite` throws `Illegal constructor` (so `lib/db.ts` cannot open the database) and `child_process.spawnSync` reports `The child_process.spawnSync method is not implemented` (so `lib/ffmpeg.ts` cannot run renders). Hosting this app on Workers therefore requires porting the database to D1, storage to R2, and moving all FFmpeg rendering to an external worker or container — not a configuration change.
 - The inline worker is intended for a **single instance**. With more than one instance, set `WORKER_MODE=external` and run a dedicated worker process that loops over `POST /api/worker/run` (Bearer `WORKER_SECRET`) against the same storage and database.
 - This VM's 2 vCPU / 4 GB is adequate for short-to-medium source videos. Long 3-hour inputs are rejected by the pipeline guard; transcoding time grows linearly.
 - As with any ephemeral VM, `storage/` and `data/` are not durable across checkpoints; production needs a mounted volume or external storage.
