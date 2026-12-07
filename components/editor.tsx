@@ -641,8 +641,8 @@ export function ClipEditor({
                 </label>
                 <div className="flex items-center gap-2 rounded-xl border border-line/70 bg-panel-2/40 p-3 text-xs text-muted">
                   <Music size={14} className="text-violet-soft" />
-                  Noise reduction is not enabled in this build — it is listed as coming soon rather
-                  than pretending to work.
+                  Noise reduction is not available: no denoise model is wired up yet, so there is no
+                  switch here for it rather than one that does nothing.
                 </div>
               </>
             )}

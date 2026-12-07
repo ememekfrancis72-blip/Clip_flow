@@ -174,7 +174,8 @@ export default function HelpPage() {
             ["B-roll insertion", "No licensed stock provider is connected."],
             ["Noise reduction", "No denoise model is wired up."],
             ["Email delivery", "Reset links and notifications surface in-app only."],
-            ["YouTube / Drive import", "Deliberately disabled pending authorized integrations."],
+            ["YouTube import", "Deliberately off: it would need platform terms and DRM bypassed."],
+            ["Google Drive import", "Needs an OAuth client that is not configured in this build."],
             ["Subscription billing portal", "Paystack checkout + webhook only; no self-serve cancel UI."],
           ].map(([title, body]) => (
             <li key={title} className="rounded-lg border border-line/70 bg-panel-2/40 p-3">

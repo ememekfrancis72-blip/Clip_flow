@@ -381,19 +381,29 @@ export default async function LandingPage() {
               <ul className="mt-4 space-y-3 text-sm text-muted">
                 <li className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
-                  YouTube and Drive imports are off by design: no DRM or access-control bypassing.
+                  Automatic transcription and AI moment ranking need an OpenAI key or local Whisper.
+                  Without one you paste a transcript and moments are scored heuristically — the run
+                  is labelled heuristic, never shown as AI.
                 </li>
                 <li className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
-                  Smart face tracking is not enabled — reframing uses a centre crop with manual x/y control.
+                  No YouTube import: it would mean bypassing platform terms and access controls. No
+                  Google Drive import either — it needs an OAuth client this build does not ship with.
                 </li>
                 <li className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
-                  Automatic transcription needs an OpenAI key or local Whisper; otherwise paste a transcript.
+                  Smart face tracking is not enabled. Reframing is a centre crop you nudge with the
+                  horizontal and vertical framing controls in the editor.
                 </li>
                 <li className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
-                  B-roll generation is a suggestion feature, not automatic stock footage insertion.
+                  B-roll insertion and noise reduction are not in this build. No stock provider or
+                  denoise model is connected, so neither is offered as a switch that does nothing.
+                </li>
+                <li className="flex gap-2">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
+                  Email is not configured: password-reset links and job notifications appear in the
+                  app only.
                 </li>
               </ul>
             </div>
