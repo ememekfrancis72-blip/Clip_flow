@@ -75,6 +75,15 @@ function init(): DatabaseSync {
       transcription_source TEXT NOT NULL DEFAULT 'auto',
       transcript_mode TEXT,
       charged INTEGER NOT NULL DEFAULT 0,
+      platform TEXT,
+      source_video_id TEXT,
+      source_content_type TEXT,
+      source_channel TEXT,
+      source_thumbnail_url TEXT,
+      source_duration REAL,
+      source_live INTEGER NOT NULL DEFAULT 0,
+      source_media_url TEXT,
+      import_note TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -159,8 +168,44 @@ function init(): DatabaseSync {
       data TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS platform_connections (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      platform TEXT NOT NULL,
+      platform_user_id TEXT NOT NULL,
+      access_token TEXT NOT NULL,
+      refresh_token TEXT NOT NULL DEFAULT '',
+      scopes TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (user_id, platform)
+    );
   `);
+  migrate(db);
   return db;
+}
+
+/** Adds columns introduced after the first release without dropping data. */
+function migrate(db: DatabaseSync) {
+  const columns: Array<[string, string]> = [
+    ["platform", "TEXT"],
+    ["source_video_id", "TEXT"],
+    ["source_content_type", "TEXT"],
+    ["source_channel", "TEXT"],
+    ["source_thumbnail_url", "TEXT"],
+    ["source_duration", "REAL"],
+    ["source_live", "INTEGER NOT NULL DEFAULT 0"],
+    ["source_media_url", "TEXT"],
+    ["import_note", "TEXT"],
+  ];
+  const existing = new Set(
+    (db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>).map((row) => row.name),
+  );
+  for (const [name, type] of columns) {
+    if (!existing.has(name)) db.exec(`ALTER TABLE projects ADD COLUMN ${name} ${type}`);
+  }
 }
 
 export function getDb(): DatabaseSync {

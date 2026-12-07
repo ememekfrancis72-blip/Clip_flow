@@ -13,6 +13,21 @@ export function formatClock(seconds: number | null | undefined) {
   return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  uploading: "Uploading",
+  validating_url: "Validating",
+  retrieving_metadata: "Checking link",
+  awaiting_authorized_media: "Needs file",
+  queued: "Queued",
+  processing: "Processing",
+  completed: "Completed",
+  failed: "Failed",
+};
+
+export function statusLabel(status: string) {
+  return STATUS_LABELS[status] ?? status.replace(/_/g, " ");
+}
+
 export function formatBytes(bytes: number | null | undefined) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;

@@ -38,7 +38,9 @@ Captured at the start of development (2026-12-06) inside the Freebuff cloud work
 | --- | --- | --- |
 | Automatic speech-to-text | Off without a provider | Set `OPENAI_API_KEY` (or `WHISPER_CMD`). Without it, the create flow asks for a transcript. |
 | AI moment ranking | Heuristic fallback active | Set `OPENAI_API_KEY`. The UI labels the active mode everywhere. |
-| YouTube import | Deliberately disabled | Not planned: it requires bypassing platform terms/access controls. Upload an authorized copy. |
+| YouTube link import | Detection, oEmbed metadata, Data API metadata with `YOUTUBE_API_KEY`; no media download | YouTube's APIs never return the file. The project waits for an attached authorised copy. |
+| Twitch link import | Helix metadata needs `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`; clip download needs a connected channel/editor account | Register `APP_URL` + `/api/import/twitch/callback` in the Twitch developer console. VODs have no official download endpoint. |
+| Kick link import | Detection only | Kick's public API has no VOD/clip metadata or media endpoint; users download from the Kick Creator Dashboard and attach it. |
 | Google Drive import | Disabled | Needs a Google OAuth client + Drive scopes, which are not configured here. |
 | Payments | Disabled | Set `PAYSTACK_SECRET_KEY`; webhook endpoint is `/api/billing/webhook`. |
 | Email (reset links, notifications) | Not configured | Add an SMTP/API email provider. In development the reset link is returned in the UI. |
@@ -82,3 +84,37 @@ tabs and sign-in flow were exercised through the proxied preview domain. Screens
 Not verified: visual layout on physical Android/iOS devices, caption typography on-device, and live
 Paystack checkout (no merchant key here). Those require credentials/devices, and the UI reports the
 unconfigured state rather than pretending.
+
+## 6. Multi-platform link import (this change)
+
+Stack mapping: this app has no Supabase, R2, Modal or Groq. The equivalent pieces are SQLite
+(`lib/db.ts`, ownership enforced in every query), local disk with signed short-lived URLs
+(`lib/storage.ts`), local FFmpeg (`lib/ffmpeg.ts`) and an OpenAI-compatible transcription adapter
+(`lib/transcribe.ts`), so the import feature reuses those rather than adding a parallel stack.
+
+Authorised retrieval that actually exists:
+
+- **Twitch clips** — `GET https://api.twitch.tv/helix/clips/downloads` requires a user token with
+  `channel:manage:clips` or `editor:manage:clips`. Implemented as OAuth (`/api/import/twitch/connect`,
+  `/api/import/twitch/callback`), AES-256-GCM encrypted tokens in `platform_connections`, automatic
+  refresh, then a normal worker download. Twitch only returns clips for the authorised channel, so
+  other channels fail with an explicit 403 note rather than being faked.
+- **YouTube** — Data API v3 `videos.list` (title, channel, duration, privacy, live state) or public
+  oEmbed without a key. No endpoint returns the media file; projects stop at
+  `awaiting_authorized_media`.
+- **Twitch VODs/live** — Helix gives metadata (`videos`, `streams`, `users`) but Twitch staff confirm
+  there is no supported programmatic VOD download; live capture is not implemented.
+- **Kick** — `docs.kick.com` exposes users, channels, chat, livestreams, rewards and ads, with no VOD
+  or clip endpoints. Kick's own help centre documents downloads only in the Creator Dashboard.
+
+Verified in this environment (no platform credentials present): 29 URL-parsing cases pass; invalid
+links, SSRF-shaped links, a nonexistent YouTube id and a direct-file link are rejected with
+non-2xx statuses; a real YouTube link returns live oEmbed metadata (`Rick Astley`, thumbnail) and a
+project in `awaiting_authorized_media`; Twitch returns a `not_configured` 503 naming the missing
+variables; Kick stores the API-limitation note. End-to-end, a permitted test file (self-generated
+30 s colour bars) attached to that YouTube import with a manual SRT completed the pipeline and
+produced a 720×1280 H.264/AAC clip with burned-in captions, served through a signed URL.
+
+Not verified: the Twitch OAuth round-trip and clip download (no Twitch app credentials), YouTube Data
+API paths with a key, and real Kick metadata (no API exists). Those code paths are unreachable without
+credentials and are reported as such in the UI.

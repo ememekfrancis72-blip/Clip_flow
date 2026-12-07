@@ -19,6 +19,12 @@ export async function POST(req: Request, { params }: Params) {
   if (project.status === "processing" || project.status === "queued") {
     return fail("This project is already processing.", 409);
   }
+  if (project.status === "awaiting_authorized_media") {
+    return fail(
+      "This imported link has no media file yet. Attach a video you own or are authorised to use first.",
+      409,
+    );
+  }
 
   db.prepare("UPDATE projects SET status = 'queued', error_message = NULL, updated_at = ? WHERE id = ?").run(
     now(),

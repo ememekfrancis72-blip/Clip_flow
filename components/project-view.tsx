@@ -7,17 +7,24 @@ import {
   ArrowLeft,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileAudio,
   Film,
+  Gamepad2,
+  Link2,
   Loader2,
   RefreshCw,
   Sparkles,
   Trash2,
+  Twitch,
   Wand2,
+  Youtube,
 } from "lucide-react";
 import { Badge, EmptyState, ProgressBar, ProvidersNote, Spinner } from "./ui";
 import { ClipGrid, type ClipData } from "./clip-grid";
-import { formatDuration, relativeTime } from "@/lib/format";
+import { AttachSource } from "./attach-source";
+import { KIND_LABEL, PLATFORM_LABEL, type Platform } from "@/lib/providers/parse";
+import { formatDuration, relativeTime, statusLabel } from "@/lib/format";
 import { useToast } from "./toast";
 
 type ProjectData = {
@@ -31,6 +38,14 @@ type ProjectData = {
   fileSize: number | null;
   status: string;
   error: string | null;
+  platform: string | null;
+  sourceVideoId: string | null;
+  sourceContentType: string | null;
+  sourceChannel: string | null;
+  sourceThumbnailUrl: string | null;
+  sourceDuration: number | null;
+  sourceLive: boolean;
+  importNote: string | null;
   coverUrl: string | null;
   clipLength: string;
   clipCount: number;
@@ -43,6 +58,12 @@ type ProjectData = {
 type JobData = { id: string; status: string; stage: string; progress: number; error: string | null } | null;
 type ClipApi = ClipData & { settings: Record<string, unknown> };
 
+const PLATFORM_ICON: Record<Platform, typeof Youtube> = {
+  youtube: Youtube,
+  twitch: Twitch,
+  kick: Gamepad2,
+};
+
 const STAGES = [
   { id: "importing", label: "Importing source" },
   { id: "analyzing", label: "Analysing video" },
@@ -52,12 +73,19 @@ const STAGES = [
   { id: "completed", label: "Completed" },
 ];
 
-export function ProjectView({ projectId, providers }: {
+export function ProjectView({ projectId, providers, maxUploadMb }: {
   projectId: string;
+  maxUploadMb: number;
   providers: { transcription: string; moments: string; workerMode: string };
 }) {
   const toast = useToast();
-  const [data, setData] = useState<{ project: ProjectData; job: JobData; clips: ClipApi[]; transcript: { provider: string; alignment: string; language: string } | null } | null>(null);
+  const [data, setData] = useState<{
+    project: ProjectData;
+    job: JobData;
+    clips: ClipApi[];
+    transcript: { provider: string; alignment: string; language: string } | null;
+    twitch?: { configured: boolean; connected: boolean };
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [zipping, setZipping] = useState(false);
@@ -86,7 +114,14 @@ export function ProjectView({ projectId, providers }: {
       const next = await load();
       if (cancelled) return;
       const active =
-        next && ["queued", "processing", "uploading"].includes(next.project.status);
+        next &&
+        [
+          "queued",
+          "processing",
+          "uploading",
+          "validating_url",
+          "retrieving_metadata",
+        ].includes(next.project.status);
       timer.current = setTimeout(poll, active ? 2200 : 15000);
     };
     void poll();
@@ -95,6 +130,33 @@ export function ProjectView({ projectId, providers }: {
       if (timer.current) clearTimeout(timer.current);
     };
   }, [load]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const flag = params.get("twitch");
+    if (!flag) return;
+    const messages: Record<string, { title: string; description: string; tone: "success" | "error" | "info" }> = {
+      connected: {
+        title: "Twitch connected",
+        description: "If this clip belongs to the connected channel, the download and processing have started.",
+        tone: "success",
+      },
+      denied: { title: "Twitch authorisation cancelled", description: "No permission was granted, so nothing was downloaded.", tone: "info" },
+      unconfigured: {
+        title: "Twitch is not configured here",
+        description: "An operator must add TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET.",
+        tone: "error",
+      },
+      bad_state: { title: "That Twitch link expired", description: "Start the Twitch connection again from this project.", tone: "error" },
+      unsupported: { title: "Twitch download not available", description: "Only clips from the channel you own or edit can be downloaded.", tone: "error" },
+      error: { title: "Twitch download failed", description: "See the note under the project status for the reason.", tone: "error" },
+    };
+    const message = messages[flag];
+    if (message) toast.push(message);
+    params.delete("twitch");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, [toast]);
 
   async function retry() {
     setBusy(true);
@@ -179,9 +241,25 @@ export function ProjectView({ projectId, providers }: {
   }
 
   const { project, job, clips } = data;
-  const active = ["queued", "processing", "uploading"].includes(project.status);
+  const active = [
+    "queued",
+    "processing",
+    "uploading",
+    "validating_url",
+    "retrieving_metadata",
+  ].includes(project.status);
+  const awaitingSource = project.status === "awaiting_authorized_media";
   const failed = project.status === "failed";
   const completed = project.status === "completed";
+  const platform = (project.platform && project.platform in PLATFORM_LABEL
+    ? project.platform
+    : null) as Platform | null;
+  const PlatformIcon = platform ? PLATFORM_ICON[platform] : Link2;
+  const sourceLabel = platform
+    ? `${PLATFORM_LABEL[platform]} ${KIND_LABEL[(project.sourceContentType ?? "video") as keyof typeof KIND_LABEL] ?? "video"}`
+    : project.sourceType === "url"
+      ? "Imported URL"
+      : "Uploaded file";
   const currentStage = job?.stage ?? project.status;
   const stageIndex = STAGES.findIndex((stage) => stage.id === currentStage);
   const progress = job?.progress ?? (completed ? 100 : 0);
@@ -196,7 +274,19 @@ export function ProjectView({ projectId, providers }: {
           </Link>
           <h1 className="mt-2 truncate text-xl font-bold sm:text-2xl">{project.title}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            <span>{project.sourceType === "url" ? "Imported URL" : "Uploaded file"}</span>
+            <span className="inline-flex items-center gap-1">
+              <PlatformIcon size={11} /> {sourceLabel}
+            </span>
+            {project.sourceUrl && (
+              <a
+                href={project.sourceUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-1 font-medium text-violet-soft hover:text-white"
+              >
+                Open source <ExternalLink size={10} />
+              </a>
+            )}
             <span aria-hidden>·</span>
             <span>{formatDuration(project.duration)}</span>
             {project.width && project.height && (
@@ -210,7 +300,7 @@ export function ProjectView({ projectId, providers }: {
             <Badge
               tone={completed ? "success" : failed ? "danger" : active ? "warning" : "default"}
             >
-              {project.status}
+              {statusLabel(project.status)}
             </Badge>
           </div>
         </div>
@@ -238,6 +328,87 @@ export function ProjectView({ projectId, providers }: {
           workerMode={providers.workerMode}
         />
       </div>
+
+      {awaitingSource && (
+        <div className="card p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-violet/30 bg-violet/10 text-violet-soft">
+                <Link2 size={18} />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-mist">Link recognised — waiting for an authorised file</h2>
+                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
+                  ClipFlow checked this {platform ? PLATFORM_LABEL[platform] : "platform"} link with the
+                  platform&apos;s own API. The media itself cannot be retrieved through an authorised
+                  automated method, so attach a copy you own or are authorised to use to continue.
+                </p>
+              </div>
+            </div>
+            <Badge tone="warning">Waiting for source</Badge>
+          </div>
+
+          {project.importNote && (
+            <p className="mt-4 rounded-lg border border-amber-400/25 bg-amber-400/10 p-3 text-[0.72rem] leading-relaxed whitespace-pre-line text-amber-100">
+              {project.importNote}
+            </p>
+          )}
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+            <div className="overflow-hidden rounded-xl border border-line bg-panel-2/40">
+              {project.sourceThumbnailUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={project.sourceThumbnailUrl} alt="" className="aspect-video w-full object-cover" />
+              ) : (
+                <div className="grid aspect-video place-items-center text-muted">
+                  <PlatformIcon size={26} />
+                </div>
+              )}
+              <div className="p-3">
+                <p className="line-clamp-2 text-xs font-semibold text-mist">{project.title}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[0.68rem] text-muted">
+                  {project.sourceChannel && <span>{project.sourceChannel}</span>}
+                  {project.sourceDuration ? <span>{formatDuration(project.sourceDuration)}</span> : null}
+                  {project.sourceLive && <span className="text-emerald-300">Live now</span>}
+                  {platform && <span>{PLATFORM_LABEL[platform]}</span>}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {platform === "twitch" && project.sourceContentType === "clip" && (
+                <div className="rounded-xl border border-line/70 bg-panel-2/40 p-3">
+                  <p className="text-xs font-semibold text-mist">Twitch clip download</p>
+                  <p className="mt-1 text-[0.68rem] leading-relaxed text-muted">
+                    Twitch&apos;s official endpoint only returns clips for the channel owner or an
+                    authorised editor, so ClipFlow needs your account connection.
+                  </p>
+                  {data.twitch?.configured ? (
+                    <a
+                      href={`/api/import/twitch/connect?project=${encodeURIComponent(project.id)}`}
+                      className="btn btn-secondary btn-sm mt-2"
+                    >
+                      <Twitch size={14} /> {data.twitch.connected ? "Reconnect Twitch" : "Connect Twitch"}
+                    </a>
+                  ) : (
+                    <p className="mt-2 text-[0.68rem] text-amber-200/90">
+                      Twitch import is not configured on this server (TWITCH_CLIENT_ID /
+                      TWITCH_CLIENT_SECRET). Attach the file instead.
+                    </p>
+                  )}
+                </div>
+              )}
+              <AttachSource projectId={project.id} maxUploadMb={maxUploadMb} onDone={() => void load()} />
+            </div>
+          </div>
+
+          <p className="mt-3 flex items-start gap-1.5 text-[0.66rem] leading-relaxed text-muted/80">
+            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+            Nothing is charged until the file is verified and processing starts. ClipFlow never
+            records live streams, bypasses DRM or downloads protected media.
+          </p>
+        </div>
+      )}
 
       {active && (
         <div className="card p-5">

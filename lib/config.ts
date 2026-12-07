@@ -24,6 +24,9 @@ export const config = {
   whisperCmd: process.env.WHISPER_CMD || "",
   storageDir: path.resolve(process.env.STORAGE_DIR || "storage"),
   paystackKey: process.env.PAYSTACK_SECRET_KEY || "",
+  youtubeApiKey: process.env.YOUTUBE_API_KEY || "",
+  twitchClientId: process.env.TWITCH_CLIENT_ID || "",
+  twitchClientSecret: process.env.TWITCH_CLIENT_SECRET || "",
 };
 
 export const freeCredits = num(process.env.FREE_MONTHLY_CREDITS, 120);

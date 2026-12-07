@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { Badge, ProgressBar, Spinner, cx } from "./ui";
+import { ImportLink } from "./import-link";
 import { formatBytes } from "@/lib/format";
 import { useToast } from "./toast";
 
@@ -205,7 +206,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
     }
     if (/youtube\.com|youtu\.be/i.test(host)) {
       setError(
-        "YouTube links are not supported. ClipFlow does not bypass platform terms or download controls — upload an authorized copy you own.",
+        "YouTube, Twitch and Kick links go through the Import video from link box above, which checks them with the platform's API and explains what can be retrieved.",
       );
       return;
     }
@@ -368,7 +369,9 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
               )}
             </div>
           ) : (
-            <div className="card p-5">
+            <div className="space-y-4">
+              <ImportLink compact />
+              <div className="card p-5">
               <label className="label" htmlFor="video-url">Direct video URL</label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
@@ -386,7 +389,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
               </p>
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
                 {[
-                  { id: "youtube", label: "YouTube link", hint: "Not supported" },
+                  { id: "youtube", label: "YouTube link", hint: "Use the import box above" },
                   { id: "gdrive", label: "Google Drive file", hint: "Needs OAuth setup" },
                 ].map((item) => (
                   <button
@@ -395,7 +398,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
                     onClick={() =>
                       setNotice(
                         item.id === "youtube"
-                          ? "YouTube import is disabled by design: no bypassing platform terms, DRM or access controls. Upload your own recording instead."
+                          ? "Paste YouTube, Twitch or Kick links in the import box above: it verifies them with the platform's API. YouTube never returns the video file, so you will attach your own copy."
                           : "Google Drive import requires a Google OAuth client, which is not configured for this deployment. Download the file and upload it here.",
                       )
                     }
@@ -408,6 +411,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
                     <Lock size={14} className="text-muted/60" />
                   </button>
                 ))}
+              </div>
               </div>
             </div>
           )}

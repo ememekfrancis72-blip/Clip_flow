@@ -44,7 +44,7 @@ export type ClipSettings = {
   watermarkKey?: string;
 };
 
-export type SourceType = "upload" | "url" | "youtube" | "gdrive";
+export type SourceType = "upload" | "url" | "youtube" | "gdrive" | "twitch" | "kick";
 
 export type ProjectRow = {
   id: string;
@@ -52,6 +52,15 @@ export type ProjectRow = {
   title: string;
   source_type: SourceType;
   source_url: string | null;
+  platform: string | null;
+  source_video_id: string | null;
+  source_content_type: string | null;
+  source_channel: string | null;
+  source_thumbnail_url: string | null;
+  source_duration: number | null;
+  source_live: number;
+  source_media_url: string | null;
+  import_note: string | null;
   original_video_key: string | null;
   duration: number | null;
   width: number | null;
@@ -67,6 +76,17 @@ export type ProjectRow = {
   transcription_source: string;
   transcript_mode: string | null;
   charged: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PlatformConnectionRow = {
+  id: string;
+  user_id: string;
+  platform: string;
+  platform_user_id: string;
+  scopes: string;
+  expires_at: string;
   created_at: string;
   updated_at: string;
 };

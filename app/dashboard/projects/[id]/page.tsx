@@ -1,5 +1,5 @@
 import { ProjectView } from "@/components/project-view";
-import { providerStatus } from "@/lib/config";
+import { config, providerStatus } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +9,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   return (
     <ProjectView
       projectId={id}
+      maxUploadMb={config.maxUploadMb}
       providers={{
         transcription: status.transcription,
         moments: status.moments,

@@ -49,7 +49,7 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 | --- | --- |
 | Auth | Email + password, scrypt hashes, http-only signed session cookies, password reset tokens, per-user isolation |
 | Uploads | MP4/MOV/WebM, size + MIME validation, 6 MB resumable chunks, progress, ffprobe metadata, cover thumbnail |
-| Sources | File upload and direct `http(s)` video URLs (SSRF guarded). YouTube/Drive deliberately unsupported |
+| Sources | File upload, direct `http(s)` video URLs (SSRF guarded), and YouTube / Twitch / Kick link import with platform detection, official-API metadata and explicit limitation states |
 | Transcription | OpenAI verbose transcription with word timestamps (chunked for long audio), local Whisper CLI adapter, or manual SRT/VTT/plain text |
 | Moment detection | LLM JSON ranking when `OPENAI_API_KEY` is set; otherwise deterministic transcript scoring (hooks, questions, numbers, emotion, story, resolution). Timestamps validated/clamped |
 | Rendering | FFmpeg H.264 + AAC, 720p/1080p, 9:16 / 16:9 / 1:1 / 4:5, crop-fill or blurred-fit, loudnorm, volume, logo watermark, burned-in ASS captions |
@@ -61,7 +61,25 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 | Security | Signed expiring media URLs, ownership checks, rate limits, same-origin checks, server-only secrets |
 
 Deliberately **not** implemented (and labelled in-app): smart face tracking, b-roll insertion, noise
-reduction, email delivery, YouTube/Drive import, self-serve billing portal.
+reduction, email delivery, Google Drive import, self-serve billing portal, automatic YouTube/Kick
+media retrieval and Twitch VOD download (no authorised API exists for those).
+
+## Import from link
+
+`POST /api/import/link` accepts the formats in `lib/providers/parse.ts`. Each platform has its own
+adapter under `lib/providers/`:
+
+| Platform | Metadata | Media retrieval |
+| --- | --- | --- |
+| YouTube (watch, youtu.be, Shorts, live) | Data API with `YOUTUBE_API_KEY`; public oEmbed without it | None: official APIs never return the file. The project waits at `awaiting_authorized_media` for an attached copy. |
+| Twitch clips | Helix (`TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`) | Official `GET /helix/clips/downloads` after the channel owner/editor connects via OAuth (`channel:manage:clips` / `editor:manage:clips`). Downloaded by the worker and processed normally. |
+| Twitch VODs / channels / live | Helix | Not available: no official VOD download endpoint; live streams are never recorded. |
+| Kick (channel, video, clip) | Detection only (no public VOD/clip API) | None; upload the file from your Kick Creator Dashboard. |
+
+The import does not fake progress: unsupported or private media produces a stored explanatory note and
+an attach-file step, and nothing is charged until a real file is verified. Source files are stored on
+disk behind `lib/storage.ts` and served through short-lived signed URLs (the app targets a Node host,
+not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 
 ## Configuration
 
@@ -78,6 +96,8 @@ reduction, email delivery, YouTube/Drive import, self-serve billing portal.
 | `WORKER_MODE` | `inline` | `inline` or `external` |
 | `WORKER_SECRET` | — | Bearer token for `POST /api/worker/run` |
 | `PAYSTACK_SECRET_KEY` | — | Pro checkout + webhook verification |
+| `YOUTUBE_API_KEY` | — | YouTube metadata: duration, privacy, live status (oEmbed is used without it) |
+| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | — | Twitch Helix metadata + the official clip-download OAuth flow |
 | `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Pro price in NGN (minor units added automatically) |
 | `MAX_UPLOAD_MB` | `500` | Upload/import limit |
 | `FREE_MONTHLY_CREDITS` / `PRO_MONTHLY_CREDITS` | `120` / `1200` | Plan allowances |
@@ -102,6 +122,8 @@ lib/
   pipeline.ts            project + clip render pipeline
   queue.ts               SQLite job queue, inline worker
   import-video.ts        SSRF-guarded direct URL import
+  providers/             platform parsing + YouTube/Twitch/Kick adapters
+  twitch.ts              Twitch OAuth, encrypted tokens, Helix + clip downloads
   settings.ts            per-user defaults
 tests/e2e.mjs            end-to-end API test
 data/                    SQLite (git-ignored)

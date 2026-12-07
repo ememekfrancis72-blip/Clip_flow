@@ -17,8 +17,9 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { resolveKey, signUrl } from "@/lib/storage";
-import { formatDuration, formatBytes, relativeTime } from "@/lib/format";
+import { formatDuration, formatBytes, relativeTime, statusLabel } from "@/lib/format";
 import { Badge, EmptyState, ProgressBar, StatCard } from "@/components/ui";
+import { ImportLink } from "@/components/import-link";
 import { providerStatus } from "@/lib/config";
 import type { ClipRow, ProjectRow } from "@/lib/types";
 
@@ -127,8 +128,8 @@ export default async function DashboardHome() {
           <div>
             <h2 className="text-lg font-semibold sm:text-xl">Start creating</h2>
             <p className="mt-1 max-w-lg text-sm text-muted">
-              Upload a video from your device, or paste a direct link to a file you own. ClipFlow
-              handles the rest.
+              Upload a video from your device, import one from a YouTube, Twitch or Kick link, or
+              paste a direct file URL. ClipFlow handles the rest.
             </p>
           </div>
           <Badge tone={status.mode === "ai" ? "violet" : "warning"}>
@@ -164,6 +165,8 @@ export default async function DashboardHome() {
           </Link>
         </div>
       </section>
+
+      <ImportLink compact />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Videos processed" value={Number(projectStats.completed ?? 0)} hint={`${Number(projectStats.total ?? 0)} project${Number(projectStats.total ?? 0) === 1 ? "" : "s"} total`} icon={<Video size={17} />} />
@@ -214,7 +217,7 @@ export default async function DashboardHome() {
                               : "warning"
                         }
                       >
-                        {project.status}
+                        {statusLabel(project.status)}
                       </Badge>
                     </Link>
                   </li>

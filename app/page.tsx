@@ -72,8 +72,8 @@ const FAQ = [
     a: "Yes, but transcription is the part that needs a provider. Without OPENAI_API_KEY you can paste an SRT, VTT or plain-text transcript when creating a project. Clip selection then runs in heuristic mode using that transcript, and FFmpeg still renders real captioned clips. The active mode is always shown in the dashboard.",
   },
   {
-    q: "Can I import YouTube or Google Drive videos?",
-    a: "No. ClipFlow does not bypass platform terms, DRM or access controls. YouTube import is disabled, and Google Drive requires an OAuth client that is not configured here. Upload an authorized copy you own instead.",
+    q: "Can I import YouTube, Twitch or Kick videos?",
+    a: "ClipFlow recognises and verifies links from all three with the platform's own API. Only Twitch clips can be fetched automatically: Twitch's official clip-download endpoint returns them for the channel owner or an authorised editor after you connect that account. YouTube's API never returns the video file, Kick has no public media API, and Twitch VODs only offer manual downloads — for those, attach a copy you own or are authorised to use. Live streams cannot be imported.",
   },
   {
     q: "What are the export formats and sizes?",
@@ -94,7 +94,8 @@ const SOURCES = [
   { label: "MOV", ok: true },
   { label: "WebM", ok: true },
   { label: "Direct video URL", ok: true },
-  { label: "YouTube", ok: false },
+  { label: "Twitch clips (authorised)", ok: true },
+  { label: "YouTube / Kick links", ok: false },
   { label: "Google Drive", ok: false },
 ];
 
@@ -387,8 +388,10 @@ export default async function LandingPage() {
                 </li>
                 <li className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
-                  No YouTube import: it would mean bypassing platform terms and access controls. No
-                  Google Drive import either — it needs an OAuth client this build does not ship with.
+                  YouTube, Twitch and Kick links are recognised and checked with each platform&apos;s
+                  own API. Only Twitch clips from the connected channel can be downloaded
+                  automatically; YouTube returns no video file and Kick has no public media API, so
+                  those wait for a copy you attach. Live streams are never recorded.
                 </li>
                 <li className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />

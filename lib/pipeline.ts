@@ -274,14 +274,32 @@ export async function processProjectJob(jobId: string) {
 
   try {
     const source = resolveKey(project.original_video_key!);
-    if (project.source_type === "url" && !fs.existsSync(source)) {
-      ctx.stage("importing", 3);
-      if (!project.source_url) throw new Error("This project has no source URL to import.");
-      ensureParent(source);
-      const { importVideoUrl } = await import("./import-video");
-      await importVideoUrl(project.source_url, source);
+    if (!fs.existsSync(source)) {
+      if (project.source_media_url) {
+        // An official platform API handed us a temporary, authorised download URL.
+        ctx.stage("downloading", 3);
+        ensureParent(source);
+        const { importVideoUrl } = await import("./import-video");
+        try {
+          await importVideoUrl(project.source_media_url, source);
+        } catch (error) {
+          projectUpdate(project.id, { source_media_url: null });
+          throw error;
+        }
+        projectUpdate(project.id, { source_media_url: null });
+        project.source_media_url = null;
+      } else if (project.source_type === "url" && project.source_url) {
+        ctx.stage("downloading", 3);
+        ensureParent(source);
+        const { importVideoUrl } = await import("./import-video");
+        await importVideoUrl(project.source_url, source);
+      }
     }
-    if (!fs.existsSync(source)) throw new Error("The uploaded source file is missing.");
+    if (!fs.existsSync(source)) {
+      throw new Error(
+        "No media file is available for this link yet. Attach a video file you own or are authorised to use, then retry.",
+      );
+    }
 
     const info = await probe(source);
     if (info.duration > 3 * 60 * 60) {

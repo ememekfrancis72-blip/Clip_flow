@@ -4,6 +4,7 @@ import { fail, isSameOrigin, json } from "@/lib/api";
 import { serializeJob, serializeProject, serializeClip } from "@/lib/serialize";
 import { latestJob } from "@/lib/queue";
 import { removeProjectFiles, removeKey } from "@/lib/storage";
+import { twitchConfigured } from "@/lib/twitch";
 import type { ClipRow, ProjectRow } from "@/lib/types";
 
 type Params = { params: Promise<{ id: string }> };
@@ -27,8 +28,13 @@ export async function GET(req: Request, { params }: Params) {
     | { language: string; alignment: string; provider: string; content: string }
     | undefined;
 
+  const twitchConnection = db
+    .prepare("SELECT platform_user_id FROM platform_connections WHERE user_id = ? AND platform = 'twitch'")
+    .get(user.id) as { platform_user_id: string } | undefined;
+
   return json({
     project: serializeProject(project),
+    twitch: { configured: twitchConfigured(), connected: Boolean(twitchConnection) },
     job: serializeJob(latestJob(id)),
     clips: clips.map((clip) => serializeClip(clip, project.title)),
     transcript: transcript

@@ -3,7 +3,7 @@ import { Clock, Film, FolderOpen, Plus, Video } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { signUrl } from "@/lib/storage";
-import { formatDuration, relativeTime } from "@/lib/format";
+import { formatDuration, relativeTime, statusLabel } from "@/lib/format";
 import { Badge, EmptyState } from "@/components/ui";
 import type { ProjectRow } from "@/lib/types";
 
@@ -77,7 +77,7 @@ export default async function ProjectsPage() {
                             : "warning"
                     }
                   >
-                    {project.status}
+                    {statusLabel(project.status)}
                   </Badge>
                 </span>
                 <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[0.65rem] font-semibold text-white">

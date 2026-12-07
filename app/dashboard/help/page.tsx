@@ -30,8 +30,8 @@ const FAQ = [
     a: "Moment detection uses an LLM when OPENAI_API_KEY is set. Without it, a deterministic transcript-scoring engine ranks moments using hooks, questions, numbers, emotional language, story markers and resolution. The result is real analysis of your transcript, just not a language model.",
   },
   {
-    q: "Can I use YouTube or Drive links?",
-    a: "Not in this build. YouTube import would require bypassing platform terms, which ClipFlow will not do. Drive needs an OAuth client that is not configured. Upload a file you own instead.",
+    q: "Can I use YouTube, Twitch or Kick links?",
+    a: "Yes for detection and metadata: ClipFlow parses the link, classifies it (video, Short, clip, VOD, channel, live) and verifies it with the platform's API. Twitch clips from a channel you own or edit can then be downloaded through Twitch's official clip-download endpoint. YouTube's API never returns media files and Kick has no public VOD/clip API, so those projects wait for you to attach an authorised copy. Live streams cannot be imported.",
   },
   {
     q: "What happens when I close the tab during processing?",
@@ -174,7 +174,10 @@ export default function HelpPage() {
             ["B-roll insertion", "No licensed stock provider is connected."],
             ["Noise reduction", "No denoise model is wired up."],
             ["Email delivery", "Reset links and notifications surface in-app only."],
-            ["YouTube import", "Deliberately off: it would need platform terms and DRM bypassed."],
+            ["YouTube media download", "The Data API returns metadata and captions, never the file. Attach your own copy."],
+            ["Twitch VOD download", "No official endpoint exists; download it from Twitch and attach it."],
+            ["Kick media retrieval", "Kick's public API has no VOD or clip endpoints. Download from the Kick dashboard and attach it."],
+            ["Live stream capture", "ClipFlow never records live streams; import the recording afterwards."],
             ["Google Drive import", "Needs an OAuth client that is not configured in this build."],
             ["Subscription billing portal", "Paystack checkout + webhook only; no self-serve cancel UI."],
           ].map(([title, body]) => (
