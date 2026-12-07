@@ -30,7 +30,9 @@ npm run eval:moments   # scores heuristic moment detection against labelled fixt
 ```
 
 Requirements: Node 20.11+ (developed on Node 24), ~700 MB disk for dependencies + binaries.
-No system FFmpeg or root access needed — the static binaries come from npm.
+No system FFmpeg or root access needed — the static binaries come from npm, and the caption fonts
+ship in `node_modules/dejavu-fonts-ttf` (point `CAPTION_FONTS_DIR` elsewhere if you prefer). A host
+with no fonts renders clips with no captions, so the render step fails loudly instead.
 
 A server-side `.env.local` enables AI and payments:
 

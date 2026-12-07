@@ -12,6 +12,20 @@ export function ffmpegPath(): string {
   return fs.existsSync(localFfmpeg) ? localFfmpeg : "ffmpeg";
 }
 
+/**
+ * Caption fonts. libass needs a real font directory, and slim container images
+ * ship no system fonts at all (without one it renders video with no captions
+ * and no error). The DejaVu files are installed as a dependency, so this works
+ * on any host; CAPTION_FONTS_DIR overrides it.
+ */
+const localFonts = path.resolve("node_modules/dejavu-fonts-ttf/ttf");
+
+export function fontsDir(): string | null {
+  const fromEnv = process.env.CAPTION_FONTS_DIR;
+  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+  return fs.existsSync(localFonts) ? localFonts : null;
+}
+
 export function ffprobePath(): string {
   if (process.env.FFPROBE_PATH && fs.existsSync(process.env.FFPROBE_PATH)) {
     return process.env.FFPROBE_PATH;
@@ -291,11 +305,15 @@ export async function renderClip(opts: RenderOptions) {
     nextInput += 1;
   }
 
-  let assFile: string | null = null;
   if (opts.subtitlesPath && fs.existsSync(opts.subtitlesPath)) {
-    assFile = opts.subtitlesPath;
+    const fonts = fontsDir();
+    if (!fonts) {
+      throw new CommandError(
+        "Caption fonts are missing. Reinstall dependencies (dejavu-fonts-ttf) or set CAPTION_FONTS_DIR to a directory of .ttf files.",
+      );
+    }
     filters.push(
-      `[${lastLabel}]ass=filename='${escapeFilterValue(assFile)}'[v]`,
+      `[${lastLabel}]ass=filename='${escapeFilterValue(opts.subtitlesPath)}':fontsdir='${escapeFilterValue(fonts)}'[v]`,
     );
     lastLabel = "v";
   }
