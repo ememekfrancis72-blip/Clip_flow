@@ -98,6 +98,7 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 | `PAYSTACK_SECRET_KEY` | — | Pro checkout + webhook verification |
 | `YOUTUBE_API_KEY` | — | YouTube metadata: duration, privacy, live status (oEmbed is used without it) |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | — | Twitch Helix metadata + the official clip-download OAuth flow |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google sign-in (OAuth 2.0 + OIDC). See *Google sign-in* below. |
 | `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Pro price in NGN (minor units added automatically) |
 | `MAX_UPLOAD_MB` | `500` | Upload/import limit |
 | `FREE_MONTHLY_CREDITS` / `PRO_MONTHLY_CREDITS` | `120` / `1200` | Plan allowances |
@@ -105,6 +106,49 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 | `DATABASE_PATH` | `data/clipflow.db` | SQLite file |
 
 Never commit `.env.local`. Keys are only read on the server.
+
+## Google sign-in
+
+Sign-in uses Google OAuth 2.0 with OpenID Connect on top of ClipFlow's existing account store.
+There is no second identity system: a Google identity is linked to a `users` row, and the same
+session cookie is issued as for password sign-in. First-time users get a profile row, default
+settings and a free subscription; later sign-ins only fill blank name/avatar fields, never
+overwrite edits made in Settings. An existing password account is linked by its verified Google
+email instead of creating a duplicate.
+
+The redirect URI is derived from `APP_URL` — the app never hardcodes one:
+
+```
+<APP_URL>/api/auth/google/callback
+```
+
+With the default development config that is `http://localhost:3002/api/auth/google/callback`.
+
+**Manual setup (needs your Google account; nothing here can create credentials):**
+
+1. Open <https://console.cloud.google.com/apis/credentials> and select or create a project.
+2. Configure the OAuth consent screen (External is fine). Add your own address as a test user
+   while the app is in *Testing*. Scopes: `openid`, `email`, `profile`.
+3. **Create credentials → OAuth client ID → Web application**.
+4. Add the authorised redirect URI(s) that match the deployments you will use, exactly:
+   - `http://localhost:3002/api/auth/google/callback` for local development
+   - `https://<your-domain>/api/auth/google/callback` for the deployed instance
+5. Copy the client ID and client secret into the environment (`.env.local` locally, project
+   secrets on the host):
+
+   ```
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   APP_URL=https://<your-domain>
+   ```
+
+6. Restart the server. The **Continue with Google** button on `/login` and `/signup` now starts
+   the real flow. Until the credentials exist, pressing it explains that sign-in is not
+   configured instead of pretending to work.
+
+Security properties: signed `state` cookie with a 10-minute lifetime, PKCE (S256), nonce and
+`aud`/`iss`/`exp` checks on the ID token, `email_verified` required before linking, http-only
+session cookie, and no secrets in client code. The client secret never leaves the server.
 
 ## Architecture
 
@@ -114,6 +158,8 @@ components/              design system + feature UI
 lib/
   db.ts                  SQLite schema + singleton
   auth.ts                sessions, scrypt, credits
+  oauth-google.ts        Google OAuth state/PKCE, token exchange, ID-token checks
+  oauth-accounts.ts      Google identity ↔ user linking, profile creation
   storage.ts             keys, signed URLs, cleanup
   ffmpeg.ts              probe, crop math, render, thumbnails
   subtitles.ts           presets + ASS generator

@@ -27,6 +27,8 @@ export const config = {
   youtubeApiKey: process.env.YOUTUBE_API_KEY || "",
   twitchClientId: process.env.TWITCH_CLIENT_ID || "",
   twitchClientSecret: process.env.TWITCH_CLIENT_SECRET || "",
+  googleClientId: process.env.GOOGLE_CLIENT_ID || "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
 };
 
 export const freeCredits = num(process.env.FREE_MONTHLY_CREDITS, 120);

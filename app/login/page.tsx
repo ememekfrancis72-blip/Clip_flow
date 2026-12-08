@@ -4,15 +4,17 @@ import { ArrowLeft } from "lucide-react";
 import { AuthForm } from "@/components/auth-form";
 import { Logo } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { authErrorMessage } from "@/lib/auth-errors";
+import { googleConfigured } from "@/lib/oauth-google";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; error?: string }>;
 }) {
   const user = await getCurrentUser();
   if (user) redirect("/dashboard");
-  const { next } = await searchParams;
+  const { next, error } = await searchParams;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
@@ -27,7 +29,12 @@ export default async function LoginPage({
           <p className="mt-1.5 text-sm text-muted">Sign in to your dashboard and pick up where you left off.</p>
         </div>
         <div className="card p-6">
-          <AuthForm mode="login" next={next} />
+          <AuthForm
+            mode="login"
+            next={next}
+            error={authErrorMessage(error)}
+            googleEnabled={googleConfigured()}
+          />
         </div>
       </div>
     </div>

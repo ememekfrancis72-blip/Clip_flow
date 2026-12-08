@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Clapperboard,
   CreditCard,
@@ -20,7 +20,13 @@ import {
 } from "lucide-react";
 import { Badge, Logo, cx } from "./ui";
 
-type User = { name: string; email: string; plan: string; credits: number };
+type User = {
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  plan: string;
+  credits: number;
+};
 
 const LINKS = [
   { href: "/dashboard", label: "Home", icon: Home, exact: true },
@@ -33,13 +39,63 @@ const LINKS = [
   { href: "/dashboard/help", label: "Help Center", icon: HelpCircle },
 ];
 
+function Avatar({ user, size = 32 }: { user: User; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  if (user.avatarUrl && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={user.avatarUrl}
+        alt=""
+        width={size}
+        height={size}
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className="shrink-0 rounded-full object-cover ring-1 ring-white/15"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return (
+    <span
+      className="grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet to-cyan text-xs font-bold text-white"
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
+      {(user.name || user.email).slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 export function DashboardShell({ user, children }: { user: User; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState<"header" | "footer" | null>(null);
 
   const isActive = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+
+  useEffect(() => {
+    setMenuOpen(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      const target = event.target as Element | null;
+      if (!target?.closest("[data-account-menu]")) setMenuOpen(null);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(null);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -63,6 +119,52 @@ export function DashboardShell({ user, children }: { user: User; children: React
     </nav>
   );
 
+  const accountMenu = (
+    <div
+      className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
+      role="menu"
+      aria-label="Account menu"
+    >
+      <div className="border-b border-line/70 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <Avatar user={user} size={38} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-mist">{user.name || "Account"}</p>
+            <p className="truncate text-xs text-muted">{user.email}</p>
+          </div>
+        </div>
+        <div className="mt-2.5 flex items-center gap-2 text-[0.68rem] text-muted">
+          <Badge tone={user.plan === "pro" ? "violet" : "default"}>{user.plan}</Badge>
+          <span>{user.credits} credits left</span>
+        </div>
+      </div>
+      <div className="p-1.5">
+        <Link
+          href="/dashboard/settings"
+          role="menuitem"
+          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-mist hover:bg-panel-2"
+        >
+          <Settings size={15} className="text-muted" /> Account settings
+        </Link>
+        <Link
+          href="/dashboard/subscription"
+          role="menuitem"
+          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-mist hover:bg-panel-2"
+        >
+          <CreditCard size={15} className="text-muted" /> Subscription
+        </Link>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={signOut}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-mist hover:bg-panel-2"
+        >
+          <LogOut size={15} className="text-muted" /> Sign out
+        </button>
+      </div>
+    </div>
+  );
+
   const footer = (
     <div className="space-y-3">
       <div className="rounded-xl border border-line bg-panel-2/70 p-3">
@@ -82,23 +184,27 @@ export function DashboardShell({ user, children }: { user: User; children: React
           <Sparkles size={12} /> {user.plan === "pro" ? "Manage plan" : "Upgrade for more"}
         </Link>
       </div>
-      <div className="flex items-center gap-2.5 rounded-xl border border-line/70 p-2">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet to-cyan text-xs font-bold text-white">
-          {(user.name || user.email).slice(0, 1).toUpperCase()}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-semibold text-mist">{user.name || "Account"}</p>
-          <p className="truncate text-[0.68rem] text-muted">{user.email}</p>
-        </div>
+      <div className="relative" data-account-menu>
         <button
           type="button"
-          onClick={signOut}
-          className="btn btn-ghost btn-icon shrink-0"
-          title="Sign out"
-          aria-label="Sign out"
+          onClick={() => setMenuOpen((value) => (value === "footer" ? null : "footer"))}
+          className="flex w-full items-center gap-2.5 rounded-xl border border-line/70 p-2 text-left hover:bg-panel-2/60"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen === "footer"}
+          aria-label="Open account menu"
         >
-          <LogOut size={15} />
+          <Avatar user={user} size={32} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-mist">{user.name || "Account"}</p>
+            <p className="truncate text-[0.68rem] text-muted">{user.email}</p>
+          </div>
+          <span className="text-muted" aria-hidden>
+            ⋯
+          </span>
         </button>
+        {menuOpen === "footer" && (
+          <div className="absolute bottom-[calc(100%+0.5rem)] left-0 w-full">{accountMenu}</div>
+        )}
       </div>
     </div>
   );
@@ -144,6 +250,20 @@ export function DashboardShell({ user, children }: { user: User; children: React
               <span className="hidden sm:inline">New clips</span>
               <span className="sm:hidden">Create</span>
             </Link>
+            <div className="relative" data-account-menu>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((value) => (value === "header" ? null : "header"))}
+                className="rounded-full ring-offset-2 ring-offset-[#050811] transition hover:ring-2 hover:ring-violet/50"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen === "header"}
+                aria-label="Open account menu"
+                data-testid="account-menu-button"
+              >
+                <Avatar user={user} size={34} />
+              </button>
+              {menuOpen === "header" && accountMenu}
+            </div>
           </div>
         </header>
 

@@ -10,7 +10,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <DashboardShell
-      user={{ name: user.name, email: user.email, plan: user.plan, credits: user.credits }}
+      user={{
+        name: user.name,
+        email: user.email,
+        avatarUrl: user.avatarUrl,
+        plan: user.plan,
+        credits: user.credits,
+      }}
     >
       {children}
     </DashboardShell>

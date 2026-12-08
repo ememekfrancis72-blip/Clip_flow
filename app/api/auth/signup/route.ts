@@ -24,8 +24,20 @@ export async function POST(req: Request) {
   if (password.length > 200) return fail("Password is too long.");
 
   const db = getDb();
-  const exists = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
-  if (exists) return fail("An account with that email already exists.", 409);
+  const exists = db.prepare("SELECT id FROM users WHERE email = ?").get(email) as
+    | { id: string }
+    | undefined;
+  if (exists) {
+    const google = db
+      .prepare("SELECT id FROM oauth_accounts WHERE user_id = ? AND provider = 'google'")
+      .get(exists.id);
+    return fail(
+      google
+        ? "An account with that email already exists. Use Continue with Google to sign in."
+        : "An account with that email already exists. Sign in instead.",
+      409,
+    );
+  }
 
   const id = uid();
   db.prepare(

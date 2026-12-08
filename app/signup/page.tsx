@@ -4,15 +4,17 @@ import { ArrowLeft, Check } from "lucide-react";
 import { AuthForm } from "@/components/auth-form";
 import { Logo } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { authErrorMessage } from "@/lib/auth-errors";
+import { googleConfigured } from "@/lib/oauth-google";
 
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; error?: string }>;
 }) {
   const user = await getCurrentUser();
   if (user) redirect("/dashboard");
-  const { next } = await searchParams;
+  const { next, error } = await searchParams;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
@@ -49,7 +51,12 @@ export default async function SignupPage({
           <div className="card p-6">
             <h2 className="text-xl font-bold">Create your account</h2>
             <p className="mt-1 mb-5 text-sm text-muted">Free to start. No card required.</p>
-            <AuthForm mode="signup" next={next} />
+            <AuthForm
+              mode="signup"
+              next={next}
+              error={authErrorMessage(error)}
+              googleEnabled={googleConfigured()}
+            />
           </div>
         </div>
       </div>

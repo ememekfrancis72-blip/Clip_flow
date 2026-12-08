@@ -41,6 +41,7 @@ Captured at the start of development (2026-12-06) inside the Freebuff cloud work
 | YouTube link import | Detection, oEmbed metadata, Data API metadata with `YOUTUBE_API_KEY`; no media download | YouTube's APIs never return the file. The project waits for an attached authorised copy. |
 | Twitch link import | Helix metadata needs `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`; clip download needs a connected channel/editor account | Register `APP_URL` + `/api/import/twitch/callback` in the Twitch developer console. VODs have no official download endpoint. |
 | Kick link import | Detection only | Kick's public API has no VOD/clip metadata or media endpoint; users download from the Kick Creator Dashboard and attach it. |
+| Google sign-in | Code complete, disabled without credentials | Create a Web-application OAuth client and set `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` with `<APP_URL>/api/auth/google/callback` registered. See README and section 7. |
 | Google Drive import | Disabled | Needs a Google OAuth client + Drive scopes, which are not configured here. |
 | Payments | Disabled | Set `PAYSTACK_SECRET_KEY`; webhook endpoint is `/api/billing/webhook`. |
 | Email (reset links, notifications) | Not configured | Add an SMTP/API email provider. In development the reset link is returned in the UI. |
@@ -118,3 +119,33 @@ produced a 720×1280 H.264/AAC clip with burned-in captions, served through a si
 Not verified: the Twitch OAuth round-trip and clip download (no Twitch app credentials), YouTube Data
 API paths with a key, and real Kick metadata (no API exists). Those code paths are unreachable without
 credentials and are reported as such in the UI.
+
+## 7. Google sign-in (this change)
+
+Architecture: Google OAuth 2.0 + OpenID Connect on top of the existing SQLite identity store. No
+Supabase project exists in this codebase and none was added; the selected option was to keep one
+identity system. `oauth_accounts` maps `(provider, provider_account_id)` to a `users` row with
+`ON DELETE CASCADE`; `users` gained `avatar_url` and `email_verified` (added by the idempotent
+`migrate()`). First sign-in creates the user, subscription and default settings. A verified Google
+email that matches an existing password account is linked to it rather than duplicated; later
+sign-ins only fill blank name/avatar fields.
+
+Flow: `GET /api/auth/google` creates a random state and PKCE verifier, stores them in a signed,
+http-only 10-minute cookie, and redirects to Google. `GET /api/auth/google/callback` verifies the
+state, exchanges the code server-side with the client secret, validates the ID token
+(`iss` ∈ Google issuers, `aud` = client ID, `exp`, `nonce`, `sub`) and requires
+`email_verified`, then issues the normal session cookie and redirects to a sanitised in-app `next`
+path. Failures redirect to `/login` with a stable code that maps to a readable message. The client
+secret is only read in server code; the browser sees only the public client ID inside the redirect
+URL constructed on the server.
+
+Database-level protection is the existing ownership model: every project, clip, job, export,
+settings row and OAuth link is queried with `user_id = ?`, and foreign keys are enabled. There is no
+RLS because the store is SQLite, not Postgres/Supabase — this is stated rather than simulated.
+
+Verified in this environment: `tsc --noEmit` and the production build pass; the unauthenticated
+Google route returns a 303 to `/login?error=google_unconfigured` when credentials are absent;
+unauthenticated dashboard routes still redirect to sign-in; the account menu, Google button and
+error copy render. Not verified: a real Google consent screen and callback, account creation on
+first login, and linking to an existing email account — these require a Google OAuth client, which
+does not exist in this workspace. The README lists the exact manual steps and redirect URI.

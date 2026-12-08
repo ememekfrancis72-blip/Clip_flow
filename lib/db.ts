@@ -21,9 +21,21 @@ function init(): DatabaseSync {
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
+      avatar_url TEXT NOT NULL DEFAULT '',
+      email_verified INTEGER NOT NULL DEFAULT 0,
       plan TEXT NOT NULL DEFAULT 'free',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS oauth_accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      provider_account_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (provider, provider_account_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_oauth_user ON oauth_accounts(user_id);
 
     CREATE TABLE IF NOT EXISTS subscriptions (
       id TEXT PRIMARY KEY,
@@ -189,22 +201,32 @@ function init(): DatabaseSync {
 
 /** Adds columns introduced after the first release without dropping data. */
 function migrate(db: DatabaseSync) {
-  const columns: Array<[string, string]> = [
-    ["platform", "TEXT"],
-    ["source_video_id", "TEXT"],
-    ["source_content_type", "TEXT"],
-    ["source_channel", "TEXT"],
-    ["source_thumbnail_url", "TEXT"],
-    ["source_duration", "REAL"],
-    ["source_live", "INTEGER NOT NULL DEFAULT 0"],
-    ["source_media_url", "TEXT"],
-    ["import_note", "TEXT"],
-  ];
-  const existing = new Set(
-    (db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>).map((row) => row.name),
-  );
-  for (const [name, type] of columns) {
-    if (!existing.has(name)) db.exec(`ALTER TABLE projects ADD COLUMN ${name} ${type}`);
+  const tables: Record<string, Array<[string, string]>> = {
+    projects: [
+      ["platform", "TEXT"],
+      ["source_video_id", "TEXT"],
+      ["source_content_type", "TEXT"],
+      ["source_channel", "TEXT"],
+      ["source_thumbnail_url", "TEXT"],
+      ["source_duration", "REAL"],
+      ["source_live", "INTEGER NOT NULL DEFAULT 0"],
+      ["source_media_url", "TEXT"],
+      ["import_note", "TEXT"],
+    ],
+    users: [
+      ["avatar_url", "TEXT NOT NULL DEFAULT ''"],
+      ["email_verified", "INTEGER NOT NULL DEFAULT 0"],
+    ],
+  };
+  for (const [table, columns] of Object.entries(tables)) {
+    const existing = new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
+        (row) => row.name,
+      ),
+    );
+    for (const [name, type] of columns) {
+      if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+    }
   }
 }
 

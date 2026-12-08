@@ -63,6 +63,7 @@ export type SessionUser = {
   id: string;
   email: string;
   name: string;
+  avatarUrl: string;
   plan: string;
   credits: number;
   renewalDate: string | null;
@@ -73,6 +74,7 @@ function publicUser(row: UserRow): SessionUser {
     id: row.id,
     email: row.email,
     name: row.name,
+    avatarUrl: row.avatar_url || "",
     plan: row.plan,
     credits: 0,
     renewalDate: null,

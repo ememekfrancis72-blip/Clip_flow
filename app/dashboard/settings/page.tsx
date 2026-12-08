@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { getUserSettings } from "@/lib/settings";
+import { googleLinked, hasPassword } from "@/lib/oauth-accounts";
 import { providerStatus } from "@/lib/config";
 import { resolveKey } from "@/lib/storage";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -56,6 +57,9 @@ export default async function SettingsPage() {
         plan: user.plan,
         credits: user.credits,
         joined: formatDate(new Date().toISOString()),
+        avatarUrl: user.avatarUrl,
+        googleLinked: googleLinked(user.id),
+        hasPassword: hasPassword(user.id),
       }}
       settings={{
         defaultAspect: settings.defaultAspect,

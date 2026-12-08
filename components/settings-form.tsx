@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, KeyRound, Save, ShieldCheck, User } from "lucide-react";
+import { GoogleButton } from "./auth-form";
 import { Spinner } from "./ui";
 import { useToast } from "./toast";
 
@@ -25,7 +26,16 @@ export function SettingsForm({
   storage,
   providers,
 }: {
-  user: { name: string; email: string; plan: string; credits: number; joined: string };
+  user: {
+    name: string;
+    email: string;
+    plan: string;
+    credits: number;
+    joined: string;
+    avatarUrl: string;
+    googleLinked: boolean;
+    hasPassword: boolean;
+  };
   settings: Settings;
   storage: { projects: number; clips: number; bytes: string };
   providers: { transcription: string; moments: string; mode: string; payments: string };
@@ -94,6 +104,31 @@ export function SettingsForm({
         <h2 className="flex items-center gap-2 text-sm font-semibold text-mist">
           <User size={15} className="text-violet-soft" /> Profile
         </h2>
+        <div className="mt-4 flex items-center gap-3">
+          {user.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={user.avatarUrl}
+              alt=""
+              width={44}
+              height={44}
+              referrerPolicy="no-referrer"
+              className="h-11 w-11 rounded-full object-cover ring-1 ring-white/15"
+            />
+          ) : (
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-violet to-cyan text-sm font-bold text-white">
+              {(user.name || user.email).slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <div className="text-xs text-muted">
+            <p className="font-semibold text-mist">{user.googleLinked ? "Google account connected" : "Email account"}</p>
+            <p className="mt-0.5">
+              {user.googleLinked
+                ? "Your name and picture come from Google. Signing in again never overwrites edits you make here."
+                : "Google sign-in can be linked with the same verified email address."}
+            </p>
+          </div>
+        </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="name">Display name</label>
@@ -278,6 +313,19 @@ export function SettingsForm({
           <ShieldCheck size={15} className="text-violet-soft" /> Account security
         </h2>
         <p className="mt-1 text-xs text-muted">Sessions use signed, http-only cookies. Passwords are hashed with scrypt.</p>
+        {!user.hasPassword && (
+          <div className="mt-4 rounded-xl border border-line bg-panel-2/40 p-3 text-xs text-muted">
+            <p className="font-semibold text-mist">This account signs in with Google</p>
+            <p className="mt-1">
+              No password is set, so there is nothing to change here. Continue with Google from the
+              sign-in page, or use Forgot password to add a password for this email address.
+            </p>
+            <div className="mt-3 max-w-[15rem]">
+              <GoogleButton label="Continue with Google" />
+            </div>
+          </div>
+        )}
+        {user.hasPassword && (
         <form onSubmit={changePassword} className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="current">Current password</label>
@@ -310,6 +358,7 @@ export function SettingsForm({
             </button>
           </div>
         </form>
+        )}
       </section>
 
       <section className="card p-5">
