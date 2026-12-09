@@ -11,7 +11,9 @@ import {
   probe,
   renderClip,
   type MediaInfo,
+  type CropKeyframe,
 } from "./ffmpeg";
+import { latestReframeAnalysis } from "./reframe";
 import {
   buildAss,
   getPreset,
@@ -22,6 +24,7 @@ import {
   lengthRange,
   transcriptTextForRange,
 } from "./moments";
+import { runAiAnalysis, saveAnalysis, filterSegmentsToRange, type AiSettings } from "./ai-agent";
 import {
   cleanupWork,
   ensureParent,
@@ -131,6 +134,12 @@ function effectiveSettings(project: ProjectRow, clip: ClipRow): ClipSettings {
     background: stored.background ?? user.background,
     cropX: stored.cropX ?? 0,
     cropY: stored.cropY ?? 0,
+    reframeMode: stored.reframeMode,
+    reframeSubject: stored.reframeSubject,
+    reframeSensitivity: stored.reframeSensitivity,
+    reframeCamera: stored.reframeCamera,
+    reframeZoom: stored.reframeZoom,
+    reframeAnalysisId: stored.reframeAnalysisId,
     volume: stored.volume ?? user.volume ?? 1,
     normalizeAudio: stored.normalizeAudio ?? user.normalizeAudio,
     watermark: stored.watermark ?? user.watermarkEnabled,
@@ -170,6 +179,23 @@ export async function renderClipRow(
   const quality = settings.resolution === 720 ? 720 : 1080;
   const output = outputSize(aspect, quality);
 
+  const reframeMode = (settings as { reframeMode?: string }).reframeMode ?? "manual";
+  let cropPath: CropKeyframe[] | undefined;
+  if (reframeMode && reframeMode !== "manual" && reframeMode !== "center") {
+    const analysis = latestReframeAnalysis(clip.id);
+    if (analysis && analysis.keyframes.length >= 2) {
+      const rawDur = clip.end_time - clip.start_time;
+      const renderDur = end - start;
+      const shifted: CropKeyframe[] = [];
+      for (const kf of analysis.keyframes) {
+        const t = kf.time - trimStart;
+        if (t < -1e-6 || t > renderDur + 1e-6) continue;
+        shifted.push({ ...kf, time: Math.max(0, t) });
+      }
+      if (shifted.length >= 2) cropPath = shifted;
+    }
+  }
+
   const words = transcript ? wordsForPayload(transcript) : [];
   const captionOpts: AssOptions = {
     words,
@@ -207,6 +233,7 @@ export async function renderClipRow(
     background: settings.background,
     cropX: settings.cropX,
     cropY: settings.cropY,
+    cropPath,
     volume: settings.volume,
     normalizeAudio: settings.normalizeAudio,
     watermarkPath,
@@ -314,6 +341,27 @@ export async function processProjectJob(jobId: string) {
       });
       project.duration = info.duration;
     }
+    // Validate/clamp the requested analysis range against the real duration.
+    let analysisStart = project.analysis_start;
+    let analysisEnd = project.analysis_end;
+    if (analysisStart !== null && analysisStart !== undefined) {
+      analysisStart = Math.max(0, Math.min(analysisStart, info.duration));
+    }
+    if (analysisEnd !== null && analysisEnd !== undefined) {
+      analysisEnd = Math.max(0, Math.min(analysisEnd, info.duration));
+    }
+    if (analysisStart !== null && analysisEnd !== null && analysisStart >= analysisEnd) {
+      analysisStart = 0;
+      analysisEnd = info.duration;
+    }
+    if (analysisStart !== null || analysisEnd !== null) {
+      projectUpdate(project.id, {
+        analysis_start: analysisStart,
+        analysis_end: analysisEnd,
+      });
+      project.analysis_start = analysisStart;
+      project.analysis_end = analysisEnd;
+    }
     if (!project.thumbnail_key) {
       const thumbKey = keys.projectThumb(project.user_id, project.id);
       const thumbPath = resolveKey(thumbKey);
@@ -323,7 +371,11 @@ export async function processProjectJob(jobId: string) {
     }
 
     if (!project.charged) {
-      const minutes = Math.max(1, Math.ceil(info.duration / 60));
+      const rangeDuration =
+        project.analysis_start !== null && project.analysis_end !== null
+          ? project.analysis_end - project.analysis_start
+          : info.duration;
+      const minutes = Math.max(1, Math.ceil(rangeDuration / 60));
       const spend = spendCredits(
         project.user_id,
         minutes,
@@ -345,13 +397,55 @@ export async function processProjectJob(jobId: string) {
       }
       ctx.stage("transcribing", 15);
       const audioPath = workPath(project.id, "audio.flac");
-      await extractAudio(source, audioPath);
-      transcript = await transcribe(audioPath, info.duration, path.dirname(audioPath));
+      const rangeStart = project.analysis_start ?? 0;
+      const rangeDuration =
+        project.analysis_start !== null && project.analysis_end !== null
+          ? project.analysis_end - project.analysis_start
+          : info.duration;
+      await extractAudio(source, audioPath, rangeStart, rangeDuration);
+      transcript = await transcribe(audioPath, rangeDuration, path.dirname(audioPath), rangeStart);
       saveTranscript(project.id, transcript);
       removeKey(keys.work(project.id, "audio.flac"));
       ctx.stage("transcribing", 40);
     } else {
       ctx.stage("transcribing", 40);
+    }
+
+    // AI-prompt driven flow: analyse the whole video and surface candidates for
+    // review instead of auto-rendering clips. Triggered when a prompt was
+    // supplied at creation time.
+    if (project.ai_prompt) {
+      ctx.stage("finding_moments", 50);
+      let raw: Record<string, unknown> = {};
+      try { raw = project.ai_settings ? JSON.parse(project.ai_settings) : {}; } catch { raw = {}; }
+      const aspect = (raw.aspectRatio as string) || project.aspect_ratio || "9:16";
+      const minDur =
+        project.min_clip_duration ?? (raw.minClipDuration as number | undefined) ?? (raw.customMin as number | undefined);
+      const maxDur =
+        project.max_clip_duration ?? (raw.maxClipDuration as number | undefined) ?? (raw.customMax as number | undefined);
+      const aiSettings: AiSettings = {
+        prompt: project.ai_prompt,
+        durationRange:
+          minDur || maxDur
+            ? "custom"
+            : (((raw.durationRange as string) || project.clip_length || "30-60") as AiSettings["durationRange"]),
+        customMin: minDur ?? undefined,
+        customMax: maxDur ?? undefined,
+        clipCount: (raw.clipCount as number | "all") || project.clip_count || 5,
+        selectionPreference: (raw.selectionPreference as AiSettings["selectionPreference"]) || "balanced",
+        aspectRatio: aspect as AiSettings["aspectRatio"],
+        quickCategories: Array.isArray(raw.quickCategories) ? (raw.quickCategories as string[]) : [],
+      };
+      const analysisId = uid();
+      db.prepare(
+        "INSERT INTO ai_analyses (id, project_id, user_id, prompt, settings, status, stage, progress, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', 'queued', 0, ?, ?)",
+      ).run(analysisId, project.id, project.user_id, project.ai_prompt, JSON.stringify(aiSettings), now(), now());
+      const { enqueueJob } = await import("./queue");
+      enqueueJob({ type: "ai_analyze", userId: project.user_id, projectId: project.id, analysisId });
+      projectUpdate(project.id, { transcript_mode: "llm", status: "completed", error_message: null });
+      jobUpdate(jobId, { stage: "completed", progress: 100, status: "completed" });
+      cleanupWork(project.id);
+      return { clips: 0, engine: "llm", analysisId };
     }
 
     const userPlan = planFor(
@@ -366,6 +460,8 @@ export async function processProjectJob(jobId: string) {
       duration: info.duration,
       count: requestedCount,
       lengthId: project.clip_length,
+      minClipDuration: project.min_clip_duration,
+      maxClipDuration: project.max_clip_duration,
     });
     if (!detection.candidates.length) {
       throw new Error("No suitable moments were found in this video.");
@@ -471,6 +567,102 @@ export async function processRenderJob(jobId: string) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Rendering failed.";
     db.prepare("UPDATE clips SET status = 'ready', updated_at = ? WHERE id = ?").run(now(), clip.id);
+    jobUpdate(jobId, { status: "failed", stage: "failed", error_message: message });
+    throw error;
+  }
+}
+
+export async function processAiAnalysisJob(jobId: string) {
+  const db = getDb();
+  const job = db.prepare("SELECT * FROM processing_jobs WHERE id = ?").get(jobId) as
+    | { id: string; project_id: string | null; user_id: string; analysis_id: string | null }
+    | undefined;
+  if (!job?.analysis_id) throw new Error("AI analysis job is missing its analysis.");
+  const analysis = db
+    .prepare("SELECT * FROM ai_analyses WHERE id = ?")
+    .get(job.analysis_id) as
+    | { id: string; project_id: string; user_id: string; prompt: string; settings: string }
+    | undefined;
+  if (!analysis) throw new Error("Analysis not found.");
+  const project = getProject(analysis.project_id);
+  if (!project) throw new Error("Project not found.");
+
+  const ctx = {
+    jobId,
+    stage: (stage: string, progress: number) => {
+      jobUpdate(jobId, { stage, progress: Math.max(0, Math.min(99, Math.round(progress))) });
+      db.prepare("UPDATE ai_analyses SET stage = ?, progress = ?, updated_at = ? WHERE id = ?").run(
+        stage,
+        Math.max(0, Math.min(99, Math.round(progress))),
+        now(),
+        analysis.id,
+      );
+    },
+  };
+
+  db.prepare("UPDATE ai_analyses SET status = 'processing', stage = 'preparing', progress = 0, updated_at = ? WHERE id = ?").run(
+    now(),
+    analysis.id,
+  );
+  jobUpdate(jobId, { stage: "preparing", progress: 0, status: "processing" });
+
+  try {
+    const source = resolveKey(project.original_video_key!);
+    if (!fs.existsSync(source)) throw new Error("Source video is missing.");
+    const info = await probe(source);
+
+    let transcript = latestTranscript(project.id);
+    if (!transcript) {
+      if (!info.hasAudio) throw new Error("This video has no audio track.");
+      ctx.stage("transcribing", 10);
+      const audioPath = workPath(project.id, "audio.flac");
+      const rangeStart = project.analysis_start ?? 0;
+      const rangeDuration =
+        project.analysis_start !== null && project.analysis_end !== null
+          ? project.analysis_end - project.analysis_start
+          : info.duration;
+      await extractAudio(source, audioPath, rangeStart, rangeDuration);
+      transcript = await transcribe(audioPath, rangeDuration, path.dirname(audioPath), rangeStart);
+      saveTranscript(project.id, transcript);
+      removeKey(keys.work(project.id, "audio.flac"));
+    }
+
+    const settings = JSON.parse(analysis.settings) as AiSettings;
+    settings.prompt = analysis.prompt;
+
+    // Filter transcript to the requested analysis range (if any).
+    let filteredTranscript = transcript;
+    if (project.analysis_start !== null || project.analysis_end !== null) {
+      const rs = project.analysis_start ?? 0;
+      const re = project.analysis_end ?? info.duration;
+      filteredTranscript = {
+        ...transcript,
+        segments: filterSegmentsToRange(transcript.segments, rs, re),
+      };
+    }
+
+    ctx.stage("analysing_segments", 25);
+    const result = await runAiAnalysis({
+      transcript: filteredTranscript,
+      duration: info.duration,
+      settings,
+      onProgress: (stage, progress) => ctx.stage(stage, progress),
+    });
+
+    // clear old candidates
+    db.prepare("DELETE FROM ai_candidates WHERE analysis_id = ?").run(analysis.id);
+    saveAnalysis({ analysisId: analysis.id, candidates: result.candidates });
+
+    db.prepare(
+      "UPDATE ai_analyses SET status = 'completed', stage = 'completed', progress = 100, model = ?, token_usage = ?, cost_estimate = ?, updated_at = ? WHERE id = ?",
+    ).run(result.model, result.tokenUsage, result.costEstimate, now(), analysis.id);
+    jobUpdate(jobId, { status: "completed", stage: "completed", progress: 100 });
+    return { candidates: result.candidates.length, model: result.model };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "AI analysis failed.";
+    db.prepare(
+      "UPDATE ai_analyses SET status = 'failed', stage = 'failed', error_message = ?, updated_at = ? WHERE id = ?",
+    ).run(message, now(), analysis.id);
     jobUpdate(jobId, { status: "failed", stage: "failed", error_message: message });
     throw error;
   }

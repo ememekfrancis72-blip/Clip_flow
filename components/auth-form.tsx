@@ -143,7 +143,7 @@ export function AuthForm({
               Password
             </label>
             {!isSignup && (
-              <Link href="/forgot-password" className="mb-1 text-xs font-medium text-violet-soft hover:text-white">
+              <Link href="/forgot-password" className="mb-1 text-xs font-medium text-violet-soft hover:text-mist">
                 Forgot password?
               </Link>
             )}
@@ -168,11 +168,11 @@ export function AuthForm({
 
       <p className="text-center text-[0.7rem] leading-relaxed text-muted">
         By continuing you agree to our{" "}
-        <Link href="/terms" className="font-medium text-violet-soft hover:text-white">
+        <Link href="/terms" className="font-medium text-violet-soft hover:text-mist">
           Terms of Service
         </Link>{" "}
         and{" "}
-        <Link href="/privacy" className="font-medium text-violet-soft hover:text-white">
+        <Link href="/privacy" className="font-medium text-violet-soft hover:text-mist">
           Privacy Policy
         </Link>
         .
@@ -181,7 +181,7 @@ export function AuthForm({
         {isSignup ? "Already have an account?" : "New to ClipFlow?"}{" "}
         <Link
           href={`${isSignup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}
-          className="font-semibold text-violet-soft hover:text-white"
+          className="font-semibold text-violet-soft hover:text-mist"
         >
           {isSignup ? "Sign in" : "Create an account"}
         </Link>

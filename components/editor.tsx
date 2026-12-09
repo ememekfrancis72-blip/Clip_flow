@@ -34,6 +34,11 @@ type Settings = {
   background: "none" | "blur";
   cropX: number;
   cropY: number;
+  reframeMode: string;
+  reframeSubject: string;
+  reframeSensitivity: string;
+  reframeCamera: string;
+  reframeZoom: number;
   volume: number;
   normalizeAudio: boolean;
   watermark: boolean;
@@ -95,6 +100,9 @@ export function ClipEditor({
   const [saving, setSaving] = useState(false);
   const [job, setJob] = useState<{ status: string; progress: number; stage: string; error: string | null } | null>(null);
   const [version, setVersion] = useState(0);
+  const [reframePreviewUrl, setReframePreviewUrl] = useState<string | null>(null);
+  const [reframeStatus, setReframeStatus] = useState<string | null>(null);
+  const [reframeLoading, setReframeLoading] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -121,6 +129,11 @@ export function ClipEditor({
         background: (incoming.settings.background as Settings["background"]) ?? "none",
         cropX: Number(incoming.settings.cropX ?? 0),
         cropY: Number(incoming.settings.cropY ?? 0),
+        reframeMode: String(incoming.settings.reframeMode ?? "manual"),
+        reframeSubject: String(incoming.settings.reframeSubject ?? "auto"),
+        reframeSensitivity: String(incoming.settings.reframeSensitivity ?? "balanced"),
+        reframeCamera: String(incoming.settings.reframeCamera ?? "smooth"),
+        reframeZoom: Number(incoming.settings.reframeZoom ?? 1),
         volume: Number(incoming.settings.volume ?? 1),
         normalizeAudio: Boolean(incoming.settings.normalizeAudio ?? true),
         watermark: Boolean(incoming.settings.watermark ?? false),
@@ -135,12 +148,39 @@ export function ClipEditor({
     }
   }, [clipId]);
 
+  const loadReframe = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/clips/${clipId}/reframe`, { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as {
+        analysis?: { previewUrl?: string | null; trackingConfidence?: number; fallback?: boolean; fallbackReason?: string | null; numFaces?: number; numTracks?: number };
+      };
+      if (data.analysis) {
+        setReframePreviewUrl(data.analysis.previewUrl ?? null);
+        const a = data.analysis;
+        setReframeStatus(
+          a.fallback
+            ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.`
+            : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`,
+        );
+      } else {
+        setReframePreviewUrl(null);
+        setReframeStatus(null);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [clipId]);
+
   useEffect(() => {
+    // Initial fetch: state updates happen after the awaited request resolves,
+    // so this does not cause the cascading render the rule guards against.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    void loadReframe();
     return () => {
       if (pollTimer.current) clearTimeout(pollTimer.current);
     };
-  }, [load]);
+  }, [load, loadReframe]);
 
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -167,6 +207,11 @@ export function ClipEditor({
 
   function pollJob(jobId: string) {
     const tick = async () => {
+      // Don't burn battery polling while the tab is hidden.
+      if (typeof document !== "undefined" && document.hidden) {
+        pollTimer.current = setTimeout(tick, 5000);
+        return;
+      }
       try {
         const res = await fetch(`/api/jobs/${jobId}`, { cache: "no-store" });
         const data = (await res.json().catch(() => ({}))) as {
@@ -194,6 +239,42 @@ export function ClipEditor({
       }
     };
     void tick();
+  }
+
+  async function runReframeAnalyze() {
+    if (!settings) return;
+    setReframeLoading(true);
+    setReframeStatus("Analysing faces…");
+    try {
+      const res = await fetch(`/api/clips/${clipId}/reframe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aspectRatio: settings.aspectRatio,
+          sensitivity: settings.reframeSensitivity,
+          camera: settings.reframeCamera,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        analysis?: { previewUrl?: string | null; trackingConfidence?: number; fallback?: boolean; fallbackReason?: string | null; numFaces?: number; numTracks?: number };
+      };
+      if (!res.ok) throw new Error(data.error || "Face tracking failed.");
+      if (data.analysis) {
+        setReframePreviewUrl(data.analysis.previewUrl ?? null);
+        const a = data.analysis;
+        setReframeStatus(
+          a.fallback
+            ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.`
+            : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`,
+        );
+      }
+      // persist reframe mode/settings via save? settings already has reframeMode; analysis stored server-side.
+    } catch (err) {
+      setReframeStatus(err instanceof Error ? err.message : "Face tracking failed.");
+    } finally {
+      setReframeLoading(false);
+    }
   }
 
   if (error) {
@@ -315,6 +396,7 @@ export function ClipEditor({
                   poster={clip.thumbnailUrl ?? undefined}
                   controls
                   playsInline
+                  preload="metadata"
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -582,7 +664,12 @@ export function ClipEditor({
                     ))}
                   </div>
                 </div>
-                <Field label="Horizontal framing" hint={`${Math.round(settings.cropX * 100)}%`}>
+                <details className="rounded-xl border border-line/70 bg-panel-2/20">
+                  <summary className="cursor-pointer list-none px-3 py-3 text-xs font-semibold text-mist">
+                    Advanced framing &amp; smart reframe
+                  </summary>
+                  <div className="space-y-5 px-3 pb-3">
+                  <Field label="Horizontal framing" hint={`${Math.round(settings.cropX * 100)}%`}>
                   <input
                     type="range"
                     min={-1}
@@ -604,10 +691,98 @@ export function ClipEditor({
                     className="w-full accent-violet-500"
                   />
                 </Field>
-                <p className="helper">
-                  Smart face tracking is not enabled. Use these controls to keep the subject in
-                  frame; the crop is applied by FFmpeg on render.
-                </p>
+                <div className="rounded-xl border border-line/70 bg-panel-2/40 p-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-mist">Smart reframe</span>
+                    <span className="text-[0.65rem] text-muted">Cloud face tracking</span>
+                  </div>
+                  <Field label="Reframing mode">
+                    <select
+                      className="select"
+                      value={settings.reframeMode}
+                      onChange={(e) => update("reframeMode", e.target.value)}
+                    >
+                      <option value="manual">Manual position</option>
+                      <option value="center">Centre crop</option>
+                      <option value="auto">Auto face tracking</option>
+                      <option value="speaker">Active speaker</option>
+                      <option value="multi">Multi-person</option>
+                    </select>
+                  </Field>
+                  {settings.reframeMode !== "manual" && settings.reframeMode !== "center" && (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Subject">
+                          <select
+                            className="select"
+                            value={settings.reframeSubject}
+                            onChange={(e) => update("reframeSubject", e.target.value)}
+                          >
+                            <option value="auto">Automatic</option>
+                            <option value="person1">Person 1</option>
+                            <option value="person2">Person 2</option>
+                            <option value="person3">Person 3</option>
+                          </select>
+                        </Field>
+                        <Field label="Sensitivity">
+                          <select
+                            className="select"
+                            value={settings.reframeSensitivity}
+                            onChange={(e) => update("reframeSensitivity", e.target.value)}
+                          >
+                            <option value="low">Low</option>
+                            <option value="balanced">Balanced</option>
+                            <option value="high">High</option>
+                          </select>
+                        </Field>
+                        <Field label="Camera movement">
+                          <select
+                            className="select"
+                            value={settings.reframeCamera}
+                            onChange={(e) => update("reframeCamera", e.target.value)}
+                          >
+                            <option value="smooth">Smooth</option>
+                            <option value="normal">Normal</option>
+                            <option value="responsive">Responsive</option>
+                          </select>
+                        </Field>
+                        <Field label="Zoom" hint={`${Math.round(settings.reframeZoom * 100)}%`}>
+                          <input
+                            type="range"
+                            min={0.5}
+                            max={2}
+                            step={0.05}
+                            value={settings.reframeZoom}
+                            onChange={(e) => update("reframeZoom", Number(e.target.value))}
+                            className="w-full accent-violet-500"
+                          />
+                        </Field>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={runReframeAnalyze}
+                        disabled={reframeLoading}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        {reframeLoading ? "Analysing…" : "Analyse faces"}
+                      </button>
+                      {reframeStatus && <p className="helper">{reframeStatus}</p>}
+                      {reframePreviewUrl && (
+                        <img
+                          src={reframePreviewUrl}
+                          alt="Face tracking preview"
+                          className="w-full rounded-lg border border-line/60"
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+                  <p className="helper">
+                    Manual X/Y controls apply when mode is Manual. Auto modes use the
+                    cloud-generated crop path on render.
+                  </p>
+                  </div>
+                </details>
               </>
             )}
 
@@ -710,7 +885,7 @@ function Field({
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-[0.76rem] font-semibold text-[#a9b6cf]">{label}</span>
+        <span className="text-[0.76rem] font-semibold text-muted">{label}</span>
         {hint && <span className="text-[0.68rem] text-muted">{hint}</span>}
       </div>
       {children}

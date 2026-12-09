@@ -46,7 +46,7 @@ Captured at the start of development (2026-12-06) inside the Freebuff cloud work
 | Payments | Disabled | Set `PAYSTACK_SECRET_KEY`; webhook endpoint is `/api/billing/webhook`. |
 | Email (reset links, notifications) | Not configured | Add an SMTP/API email provider. In development the reset link is returned in the UI. |
 | Managed database / object storage | Not available in this VM | SQLite + local disk are isolated behind `lib/db.ts` and `lib/storage.ts` for a Postgres/S3 swap. |
-| Smart face tracking | Not implemented | Centre crop + manual x/y is the honest fallback; labelled in the UI. |
+| Smart face tracking | Implemented (YuNet ONNX + FFmpeg dynamic crop) | Needs the Python environment from `requirements-face.txt` and `models/face_detection_yunet.onnx`; falls back to centre crop with a clear status when detection is unavailable. Manual x/y remains available. |
 | B-roll, noise reduction | Not implemented | Listed as unavailable rather than faked. |
 
 ## 4. Deployment limitations

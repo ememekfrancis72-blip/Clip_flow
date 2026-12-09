@@ -60,9 +60,12 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 | Billing | Plans/credits, usage ledger, Paystack checkout + signature-verified webhook (disabled without keys) |
 | Security | Signed expiring media URLs, ownership checks, rate limits, same-origin checks, server-only secrets |
 
-Deliberately **not** implemented (and labelled in-app): smart face tracking, b-roll insertion, noise
-reduction, email delivery, Google Drive import, self-serve billing portal, automatic YouTube/Kick
-media retrieval and Twitch VOD download (no authorised API exists for those).
+Smart face tracking and auto-reframing are implemented in the Python worker
+(`scripts/face_track.py`, see `requirements-face.txt`); without the model/venv the editor falls back
+to a centre crop with a clear status. Deliberately **not** implemented (and labelled in-app): speaker
+diarization, b-roll insertion, noise reduction, email delivery, Google Drive import, self-serve
+billing portal, automatic YouTube/Kick media retrieval and Twitch VOD download (no authorised API
+exists for those).
 
 ## Import from link
 
@@ -99,7 +102,8 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 | `YOUTUBE_API_KEY` | — | YouTube metadata: duration, privacy, live status (oEmbed is used without it) |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | — | Twitch Helix metadata + the official clip-download OAuth flow |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google sign-in (OAuth 2.0 + OIDC). See *Google sign-in* below. |
-| `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Pro price in NGN (minor units added automatically) |
+| `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Pro price in major currency units (converted to kobo/cents automatically) |
+| `PAYSTACK_CURRENCY` | `NGN` | Currency sent to Paystack and shown in pricing |
 | `MAX_UPLOAD_MB` | `500` | Upload/import limit |
 | `FREE_MONTHLY_CREDITS` / `PRO_MONTHLY_CREDITS` | `120` / `1200` | Plan allowances |
 | `STORAGE_DIR` | `storage` | Media root |

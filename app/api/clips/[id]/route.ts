@@ -121,6 +121,27 @@ export async function PATCH(req: Request, { params }: Params) {
   }
   if (body.cropX !== undefined) next.cropX = num(body.cropX, -1, 1);
   if (body.cropY !== undefined) next.cropY = num(body.cropY, -1, 1);
+  if (typeof body.reframeMode === "string") {
+    if (!["auto", "speaker", "multi", "center", "manual"].includes(body.reframeMode))
+      return fail("Invalid reframe mode.");
+    next.reframeMode = body.reframeMode;
+  }
+  if (typeof body.reframeSubject === "string") {
+    if (!["auto", "person1", "person2", "person3"].includes(body.reframeSubject))
+      return fail("Invalid reframe subject.");
+    next.reframeSubject = body.reframeSubject;
+  }
+  if (typeof body.reframeSensitivity === "string") {
+    if (!["low", "balanced", "high"].includes(body.reframeSensitivity))
+      return fail("Invalid reframe sensitivity.");
+    next.reframeSensitivity = body.reframeSensitivity;
+  }
+  if (typeof body.reframeCamera === "string") {
+    if (!["smooth", "normal", "responsive"].includes(body.reframeCamera))
+      return fail("Invalid reframe camera.");
+    next.reframeCamera = body.reframeCamera;
+  }
+  if (body.reframeZoom !== undefined) next.reframeZoom = num(body.reframeZoom, 0.5, 2);
   if (body.volume !== undefined) next.volume = num(body.volume, 0, 2);
   if (body.normalizeAudio !== undefined) next.normalizeAudio = Boolean(body.normalizeAudio);
   if (body.watermark !== undefined) next.watermark = Boolean(body.watermark);

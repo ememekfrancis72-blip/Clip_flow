@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type Toast = { id: number; title: string; description?: string; tone: "success" | "error" | "info" };
 type ToastInput = { title: string; description?: string; tone?: Toast["tone"] };
@@ -13,13 +13,24 @@ export function useToast() {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => {
+    const active = timers.current;
+    return () => {
+      active.forEach((id) => clearTimeout(id));
+      active.clear();
+    };
+  }, []);
 
   const push = useCallback((input: ToastInput) => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev.slice(-3), { id, tone: input.tone ?? "info", title: input.title, description: input.description }]);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 5200);
+    timers.current.add(timer);
   }, []);
 
   const value = useMemo(() => ({ push }), [push]);
@@ -34,13 +45,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="status"
             className="pointer-events-auto w-full max-w-sm animate-fade-up rounded-xl border p-4 shadow-2xl backdrop-blur-md"
             style={{
-              background: "rgba(13,21,38,0.96)",
+              background: "var(--toast-bg)",
               borderColor:
                 toast.tone === "success"
-                  ? "rgba(52,211,153,.4)"
+                  ? "color-mix(in oklab, var(--success) 40%, transparent)"
                   : toast.tone === "error"
-                    ? "rgba(248,113,113,.4)"
-                    : "#243453",
+                    ? "color-mix(in oklab, var(--danger) 40%, transparent)"
+                    : "var(--toast-border)",
             }}
           >
             <p className="text-sm font-semibold text-mist">{toast.title}</p>

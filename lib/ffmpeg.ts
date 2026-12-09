@@ -156,12 +156,17 @@ function parseProbe(raw: string): MediaInfo {
   };
 }
 
-export async function extractAudio(input: string, output: string) {
-  await run(
-    ffmpegPath(),
-    ["-y", "-i", input, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "flac", output],
-    { label: "Audio extraction", timeoutMs: 10 * 60_000 },
-  );
+export async function extractAudio(
+  input: string,
+  output: string,
+  start?: number,
+  duration?: number,
+) {
+  const args: string[] = ["-y"];
+  if (start && start > 0) args.push("-ss", String(start));
+  if (duration && duration > 0) args.push("-t", String(duration));
+  args.push("-i", input, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "flac", output);
+  await run(ffmpegPath(), args, { label: "Audio extraction", timeoutMs: 10 * 60_000 });
 }
 
 export async function makeThumbnail(input: string, atSecond: number, output: string) {
@@ -239,8 +244,45 @@ export function cropGeometry(
   return { cw, ch, x, y };
 }
 
+function buildCropExpr(
+  kfs: CropKeyframe[],
+  field: "x" | "y",
+  srcDim: number,
+  cropDim: number,
+  maxDelta: number,
+): string {
+  const times = kfs.map((k) => k.time);
+  const vals = kfs.map((k) => k[field]); // normalized center
+  const toPx = (v: number) => Math.max(0, Math.min(maxDelta, v * srcDim - cropDim / 2));
+  if (kfs.length === 1) return String(Math.round(toPx(vals[0])));
+  // build piecewise linear, tail = last value
+  let expr = String(Math.round(toPx(vals[vals.length - 1])));
+  for (let i = kfs.length - 2; i >= 0; i--) {
+    const t0 = times[i];
+    const t1 = times[i + 1];
+    if (t1 - t0 < 1e-9) continue;
+    const a = toPx(vals[i]);
+    const b = toPx(vals[i + 1]);
+    const interp = `(${a}+(${b}-${a})*(t-${t0})/(${t1}-${t0}))`;
+    const clamped = `clip(${interp},0,${maxDelta})`;
+    expr = `if(between(t,${t0},${t1}),${clamped},${expr})`;
+  }
+  // before first keyframe
+  expr = `if(lt(t,${times[0]}),${Math.round(toPx(vals[0]))},${expr})`;
+  return expr;
+}
+
 const escapeFilterValue = (value: string) =>
   value.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
+
+export type CropKeyframe = {
+  time: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  confidence?: number;
+};
 
 export type RenderOptions = {
   input: string;
@@ -257,6 +299,7 @@ export type RenderOptions = {
   background?: "none" | "blur";
   cropX?: number;
   cropY?: number;
+  cropPath?: CropKeyframe[];
   volume?: number;
   normalizeAudio?: boolean;
   watermarkPath?: string;
@@ -275,6 +318,19 @@ export async function renderClip(opts: RenderOptions) {
       `[bgsrc]scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},gblur=sigma=28[bg]`,
       `[fgsrc]scale=${outW}:${outH}:force_original_aspect_ratio=decrease[fgs]`,
       `[bg][fgs]overlay=(W-w)/2:(H-h)/2[base]`,
+    );
+  } else if (opts.cropPath && opts.cropPath.length >= 2) {
+    const kfs = [...opts.cropPath].sort((a, b) => a.time - b.time);
+    const cw = Math.max(2, Math.round(kfs[0].width * opts.sourceWidth));
+    const ch = Math.max(2, Math.round(kfs[0].height * opts.sourceHeight));
+    const cwE = cw - (cw % 2);
+    const chE = ch - (ch % 2);
+    const maxDx = opts.sourceWidth - cwE;
+    const maxDy = opts.sourceHeight - chE;
+    const xExpr = buildCropExpr(kfs, "x", opts.sourceWidth, cwE, maxDx);
+    const yExpr = buildCropExpr(kfs, "y", opts.sourceHeight, chE, maxDy);
+    filters.push(
+      `[0:v]crop='${cwE}:${chE}:${xExpr}:${yExpr}',scale=${outW}:${outH}:flags=lanczos[base]`,
     );
   } else {
     const { cw, ch, x, y } = cropGeometry(

@@ -62,14 +62,14 @@ async function openaiTranscribe(file: string): Promise<VerboseResponse> {
   const buffer = fs.readFileSync(file);
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(buffer)], { type: "audio/flac" }), path.basename(file));
-  form.append("model", config.openaiTranscribeModel);
+  form.append("model", config.transcriptionModel);
   form.append("response_format", "verbose_json");
   form.append("timestamp_granularities[]", "word");
   form.append("timestamp_granularities[]", "segment");
 
-  const res = await fetch(`${config.openaiBaseUrl}/audio/transcriptions`, {
+  const res = await fetch(`${config.transcriptionBaseUrl}/audio/transcriptions`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${config.openaiKey}` },
+    headers: { Authorization: `Bearer ${config.transcriptionKey}` },
     body: form,
   });
   if (!res.ok) {
@@ -94,6 +94,7 @@ export async function transcribeWithOpenAI(
   audioPath: string,
   duration: number,
   workDir: string,
+  offset = 0,
 ): Promise<TranscriptPayload> {
   const chunks = await chunkAudio(audioPath, workDir, duration);
   const words: Word[] = [];
@@ -106,8 +107,8 @@ export async function transcribeWithOpenAI(
     language = result.language || language;
     fullText += `${result.text ?? ""} `;
     for (const w of result.words ?? []) {
-      const start = w.start + chunk.offset;
-      const end = w.end + chunk.offset;
+      const start = w.start + chunk.offset + offset;
+      const end = w.end + chunk.offset + offset;
       if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
         words.push({ word: w.word.trim(), start, end });
       }
@@ -115,8 +116,8 @@ export async function transcribeWithOpenAI(
     if (!(result.words ?? []).length) {
       for (const s of result.segments ?? []) {
         segments.push({
-          start: s.start + chunk.offset,
-          end: s.end + chunk.offset,
+          start: s.start + chunk.offset + offset,
+          end: s.end + chunk.offset + offset,
           text: s.text.trim(),
         });
       }
@@ -147,6 +148,7 @@ export async function transcribeWithOpenAI(
 export async function transcribeWithLocalWhisper(
   audioPath: string,
   workDir: string,
+  offset = 0,
 ): Promise<TranscriptPayload> {
   const output = path.join(workDir, "whisper.json");
   const command = config.whisperCmd
@@ -170,7 +172,12 @@ export async function transcribeWithLocalWhisper(
   });
 
   const raw = JSON.parse(fs.readFileSync(output, "utf8")) as Record<string, unknown>;
-  return parseWhisperJson(raw);
+  const payload = parseWhisperJson(raw);
+  if (offset > 0) {
+    payload.segments = payload.segments.map((s) => ({ ...s, start: s.start + offset, end: s.end + offset }));
+    if (payload.words) payload.words = payload.words.map((w) => ({ ...w, start: w.start + offset, end: w.end + offset }));
+  }
+  return payload;
 }
 
 function shellQuote(value: string) {
@@ -358,12 +365,13 @@ export async function transcribe(
   audioPath: string,
   duration: number,
   workDir: string,
+  offset = 0,
 ): Promise<TranscriptPayload> {
-  if (config.openaiKey) {
-    return transcribeWithOpenAI(audioPath, duration, workDir);
+  if (config.transcriptionKey) {
+    return transcribeWithOpenAI(audioPath, duration, workDir, offset);
   }
   if (config.whisperCmd) {
-    return transcribeWithLocalWhisper(audioPath, workDir);
+    return transcribeWithLocalWhisper(audioPath, workDir, offset);
   }
   throw new ProviderUnavailableError(
     "Automatic transcription is not configured. Add OPENAI_API_KEY (or WHISPER_CMD) to enable it, or paste a transcript when creating the project.",

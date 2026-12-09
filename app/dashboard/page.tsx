@@ -25,6 +25,45 @@ import type { ClipRow, ProjectRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Storage totals require a filesystem stat per clip, which was run on every
+ * dashboard render. Cache the result briefly per user; the value is purely
+ * informational so a 60s staleness window is safe.
+ */
+const STORAGE_TTL_MS = 60_000;
+const storageCache = new Map<string, { at: number; bytes: number }>();
+
+function userStorageBytes(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+): number {
+  const cached = storageCache.get(userId);
+  if (cached && Date.now() - cached.at < STORAGE_TTL_MS) return cached.bytes;
+
+  const sourceBytes = db
+    .prepare("SELECT COALESCE(SUM(file_size), 0) as bytes FROM projects WHERE user_id = ?")
+    .get(userId) as { bytes: number };
+  let bytes = Number(sourceBytes.bytes) || 0;
+
+  const allClips = db
+    .prepare("SELECT video_key, thumbnail_key FROM clips WHERE user_id = ?")
+    .all(userId) as Array<{ video_key: string | null; thumbnail_key: string | null }>;
+  for (const clip of allClips) {
+    for (const key of [clip.video_key, clip.thumbnail_key]) {
+      if (!key) continue;
+      try {
+        bytes += fs.statSync(resolveKey(key)).size;
+      } catch {
+        /* file may have been cleaned up */
+      }
+    }
+  }
+
+  if (storageCache.size > 500) storageCache.clear();
+  storageCache.set(userId, { at: Date.now(), bytes });
+  return bytes;
+}
+
 export default async function DashboardHome() {
   const user = await getCurrentUser();
   if (!user) return null;
@@ -78,23 +117,7 @@ export default async function DashboardHome() {
     .prepare("SELECT kind, clip_ids, created_at, status FROM exports WHERE user_id = ? ORDER BY created_at DESC LIMIT 3")
     .all(user.id) as Array<{ kind: string; clip_ids: string; created_at: string; status: string }>;
 
-  const sourceBytes = db
-    .prepare("SELECT COALESCE(SUM(file_size), 0) as bytes FROM projects WHERE user_id = ?")
-    .get(user.id) as { bytes: number };
-  let storageBytes = Number(sourceBytes.bytes) || 0;
-  const allClips = db
-    .prepare("SELECT video_key, thumbnail_key FROM clips WHERE user_id = ?")
-    .all(user.id) as Array<{ video_key: string | null; thumbnail_key: string | null }>;
-  for (const clip of allClips) {
-    for (const key of [clip.video_key, clip.thumbnail_key]) {
-      if (!key) continue;
-      try {
-        storageBytes += fs.statSync(resolveKey(key)).size;
-      } catch {
-        /* file may have been cleaned up */
-      }
-    }
-  }
+  const storageBytes = userStorageBytes(db, user.id);
 
   const firstName = (user.name || user.email).split(/[\s@]/)[0];
   const status = providerStatus();
@@ -179,7 +202,7 @@ export default async function DashboardHome() {
         <section className="card p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold">Recent projects</h2>
-            <Link href="/dashboard/projects" className="text-xs font-semibold text-violet-soft hover:text-white">
+            <Link href="/dashboard/projects" className="text-xs font-semibold text-violet-soft hover:text-mist">
               View all
             </Link>
           </div>
@@ -191,10 +214,13 @@ export default async function DashboardHome() {
                     <Link href={`/dashboard/projects/${project.id}`} className="flex items-center gap-3 py-3 transition hover:opacity-90">
                       <span className="grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-line bg-panel-2">
                         {project.thumbnail_key ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={signUrl(project.thumbnail_key, 60 * 60)}
                             alt=""
+                            width={320}
+                            height={180}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -259,7 +285,7 @@ export default async function DashboardHome() {
                       {job.project_id && (
                         <Link
                           href={`/dashboard/projects/${job.project_id}`}
-                          className="mt-2 inline-flex items-center gap-1 text-[0.68rem] font-semibold text-violet-soft hover:text-white"
+                          className="mt-2 inline-flex items-center gap-1 text-[0.68rem] font-semibold text-violet-soft hover:text-mist"
                         >
                           View progress <ArrowUpRight size={11} />
                         </Link>
@@ -278,7 +304,7 @@ export default async function DashboardHome() {
           <section className="card p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold">Recent exports</h2>
-              <Link href="/dashboard/clips" className="text-xs font-semibold text-violet-soft hover:text-white">
+              <Link href="/dashboard/clips" className="text-xs font-semibold text-violet-soft hover:text-mist">
                 Download clips
               </Link>
             </div>
@@ -315,7 +341,7 @@ export default async function DashboardHome() {
         <section className="card p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold">Latest clips</h2>
-            <Link href="/dashboard/clips" className="text-xs font-semibold text-violet-soft hover:text-white">
+            <Link href="/dashboard/clips" className="text-xs font-semibold text-violet-soft hover:text-mist">
               Open library
             </Link>
           </div>
@@ -328,8 +354,15 @@ export default async function DashboardHome() {
               >
                 <span className="relative block aspect-[9/16] overflow-hidden bg-navy">
                   {clip.thumbnail_key ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={signUrl(clip.thumbnail_key, 60 * 60)} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
+                    <img
+                      src={signUrl(clip.thumbnail_key, 60 * 60)}
+                      alt=""
+                      width={360}
+                      height={640}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover transition group-hover:scale-105"
+                    />
                   ) : (
                     <span className="grid h-full place-items-center text-muted"><Film size={20} /></span>
                   )}

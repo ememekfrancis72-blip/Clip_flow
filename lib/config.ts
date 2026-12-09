@@ -20,7 +20,12 @@ export const config = {
   openaiKey: process.env.OPENAI_API_KEY || "",
   openaiBaseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
   openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
-  openaiTranscribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || "whisper-1",
+  // Transcription provider (defaults to the LLM provider for backward compat).
+  // Set TRANSCRIPTION_* to use a separate speech-to-text service (e.g. keep
+  // OpenAI Whisper while using DeepSeek for analysis).
+  transcriptionKey: (process.env.TRANSCRIPTION_API_KEY || process.env.OPENAI_API_KEY || "").trim(),
+  transcriptionBaseUrl: (process.env.TRANSCRIPTION_BASE_URL || process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
+  transcriptionModel: process.env.TRANSCRIPTION_MODEL || process.env.OPENAI_TRANSCRIBE_MODEL || "whisper-1",
   whisperCmd: process.env.WHISPER_CMD || "",
   storageDir: path.resolve(process.env.STORAGE_DIR || "storage"),
   paystackKey: process.env.PAYSTACK_SECRET_KEY || "",
@@ -96,7 +101,7 @@ export function planFor(id: string | null | undefined) {
 
 /** Diagnostics surfaced in the UI so demo/heuristic mode is never disguised. */
 export function providerStatus() {
-  const transcription = config.openaiKey
+  const transcription = config.transcriptionKey
     ? "openai"
     : config.whisperCmd
       ? "local-whisper"

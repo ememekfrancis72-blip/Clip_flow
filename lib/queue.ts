@@ -4,7 +4,6 @@ import { processProjectJob, processRenderJob } from "./pipeline";
 import type { JobRow } from "./types";
 
 declare global {
-  // eslint-disable-next-line no-var
   var __clipflowWorker: { running: boolean; timer: NodeJS.Timeout | null } | undefined;
 }
 
@@ -49,10 +48,11 @@ function quarantineExhaustedJobs() {
 }
 
 export function enqueueJob(params: {
-  type: "process" | "render_clip";
+  type: "process" | "render_clip" | "ai_analyze";
   userId: string;
   projectId?: string | null;
   clipId?: string | null;
+  analysisId?: string | null;
 }) {
   const id = uid();
   getDb()
@@ -69,6 +69,9 @@ export function enqueueJob(params: {
       now(),
       now(),
     );
+  if (params.analysisId) {
+    getDb().prepare("UPDATE processing_jobs SET analysis_id = ? WHERE id = ?").run(params.analysisId, id);
+  }
   if (config.workerMode === "inline") startInlineWorker();
   return id;
 }
@@ -101,6 +104,10 @@ function claimNextJob(): JobRow | null {
 
 async function runJob(job: JobRow) {
   if (job.type === "render_clip") return processRenderJob(job.id);
+  if (job.type === "ai_analyze") {
+    const { processAiAnalysisJob } = await import("./pipeline");
+    return processAiAnalysisJob(job.id);
+  }
   return processProjectJob(job.id);
 }
 
@@ -181,7 +188,13 @@ export function startInlineWorker() {
       console.error("[clipflow] worker error", error);
     } finally {
       state.running = false;
-      state.timer = setTimeout(tick, 1500);
+      // Go idle instead of polling the database every 1.5s forever. The next
+      // enqueue (or a page load) restarts the loop; the pending re-check closes
+      // the race where a job is queued just as this tick finishes.
+      const pending = getDb()
+        .prepare("SELECT COUNT(*) as n FROM processing_jobs WHERE status = 'queued'")
+        .get() as { n: number };
+      state.timer = Number(pending.n) > 0 ? setTimeout(tick, 500) : null;
     }
   };
   void tick();

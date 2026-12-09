@@ -51,8 +51,8 @@ export async function POST(req: Request) {
 
   getDb()
     .prepare(
-      `INSERT INTO projects (id, user_id, title, source_type, source_url, status, clip_length, clip_count, aspect_ratio, caption_preset, transcript_mode, original_video_key, created_at, updated_at)
-       VALUES (?, ?, ?, 'url', ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, user_id, title, source_type, source_url, status, clip_length, clip_count, aspect_ratio, caption_preset, transcript_mode, ai_prompt, ai_settings, analysis_start, analysis_end, min_clip_duration, max_clip_duration, clip_duration_exact, original_video_key, created_at, updated_at)
+       VALUES (?, ?, ?, 'url', ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -64,6 +64,13 @@ export async function POST(req: Request) {
       options.aspectRatio,
       options.captionPreset,
       options.transcript ? "manual" : null,
+      options.aiPrompt || null,
+      options.aiSettings || null,
+      options.analysisStart,
+      options.analysisEnd,
+      options.minClipDuration,
+      options.maxClipDuration,
+      options.clipDurationExact ? 1 : 0,
       `uploads/${user.id}/${id}/source.mp4`,
       now(),
       now(),

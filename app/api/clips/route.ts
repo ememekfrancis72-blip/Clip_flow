@@ -11,6 +11,8 @@ export async function GET(req: Request) {
   const sort = url.searchParams.get("sort") ?? "recent";
   const q = (url.searchParams.get("q") ?? "").trim();
   const projectId = url.searchParams.get("projectId");
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 48));
+  const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
 
   const order =
     sort === "score"
@@ -32,15 +34,32 @@ export async function GET(req: Request) {
     values.push(`%${q}%`, `%${q}%`, `%${q}%`);
   }
 
+  // Run the count and the page together so the client can paginate without
+  // fetching every clip up front (the old LIMIT 300 + full transcripts was
+  // the largest response the app produced).
+  const total = (
+    getDb()
+      .prepare(
+        `SELECT COUNT(*) as n FROM clips c JOIN projects p ON p.id = c.project_id
+         WHERE ${clauses.join(" AND ")}`,
+      )
+      .get(...values) as { n: number }
+  ).n;
+
   const rows = getDb()
     .prepare(
-      `SELECT c.*, p.title as project_title FROM clips c JOIN projects p ON p.id = c.project_id
-       WHERE ${clauses.join(" AND ")} ORDER BY ${order} LIMIT 300`,
+      `SELECT c.id, c.project_id, c.user_id, c.title, c.description, c.start_time, c.end_time,
+              c.duration, c.engagement_score, c.reason, c.status, c.settings, c.thumbnail_key,
+              c.video_key, c.created_at, c.updated_at, p.title as project_title
+       FROM clips c JOIN projects p ON p.id = c.project_id
+       WHERE ${clauses.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
     )
-    .all(...values) as Array<ClipRow & { project_title: string }>;
+    .all(...values, limit, offset) as Array<ClipRow & { project_title: string }>;
 
   return json({
-    clips: rows.map((row) => serializeClip(row as ClipRow, row.project_title)),
+    clips: rows.map((row) => serializeClip(row as ClipRow, row.project_title, { transcript: false })),
+    total: Number(total) || 0,
+    hasMore: offset + rows.length < (Number(total) || 0),
   });
 }
 

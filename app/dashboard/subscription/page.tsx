@@ -1,11 +1,15 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Check, CreditCard, Receipt, Sparkles } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { PLANS, providerStatus } from "@/lib/config";
+import { formatMoney, proPriceLabel } from "@/lib/pricing";
+import { listPayments } from "@/lib/billing";
 import { formatDate } from "@/lib/format";
 import { Badge } from "@/components/ui";
+import { BillingReturn } from "@/components/billing-return";
 import { UpgradeButton } from "@/components/plan-actions";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +29,8 @@ export default async function SubscriptionPage() {
   const status = providerStatus();
   const paymentsConfigured = status.payments === "paystack";
   const current = PLANS[user.plan === "pro" ? "pro" : "free"];
+  const payments = listPayments(user.id);
+  const proPrice = proPriceLabel(paymentsConfigured);
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -33,6 +39,10 @@ export default async function SubscriptionPage() {
         <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Your plan and credits.</h1>
         <p className="mt-1 text-sm text-muted">Credits are spent when a video starts processing: 1 credit per minute, rounded up.</p>
       </div>
+
+      <Suspense fallback={null}>
+        <BillingReturn />
+      </Suspense>
 
       <div className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -78,7 +88,7 @@ export default async function SubscriptionPage() {
             <div className="flex items-baseline justify-between">
               <h3 className="text-base font-bold">{plan.name}</h3>
               <p className="text-xl font-extrabold">
-                {plan.price === 0 ? "$0" : `$${plan.price}`}
+                {plan.id === "free" ? "$0" : proPrice}
                 <span className="text-xs font-medium text-muted">/mo</span>
               </p>
             </div>
@@ -108,13 +118,39 @@ export default async function SubscriptionPage() {
             <CreditCard size={14} /> Payments are not configured on this deployment
           </p>
           <p className="mt-1">
-            Pro checkout requires <code className="rounded bg-black/30 px-1">PAYSTACK_SECRET_KEY</code>.
+            Pro checkout requires <code className="rounded bg-panel-2 px-1">PAYSTACK_SECRET_KEY</code>.
             The backend initialises a real Paystack transaction and only upgrades an account after a
-            signature-verified <code className="rounded bg-black/30 px-1">charge.success</code> webhook —
+            signature-verified <code className="rounded bg-panel-2 px-1">charge.success</code> webhook —
             a successful redirect alone never grants a plan. Set the key and the button activates.
           </p>
         </div>
       )}
+
+      <div className="card p-5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-mist">
+          <CreditCard size={15} className="text-violet-soft" /> Payment history
+        </h2>
+        {payments.length ? (
+          <ul className="mt-3 divide-y divide-line/70 text-xs">
+            {payments.map((payment) => (
+              <li key={payment.reference} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-[0.68rem] text-muted">
+                  {payment.reference}
+                </span>
+                <span className="font-semibold text-mist">
+                  {formatMoney(payment.amount, payment.currency)}
+                </span>
+                <Badge tone={payment.status === "success" ? "success" : "warning"}>
+                  {payment.status}
+                </Badge>
+                <span className="w-16 text-right text-muted">{formatDate(payment.paid_at || payment.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-muted">No payments yet. Pro checkout records appear here once Paystack confirms them.</p>
+        )}
+      </div>
 
       <div className="card p-5">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-mist">

@@ -9,15 +9,28 @@ import type { ProjectRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProjectsPage() {
+const PAGE_SIZE = 24;
+
+export default async function ProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) return null;
-  const rows = getDb()
+  const { page: pageParam } = await searchParams;
+  const page = Math.max(1, Math.floor(Number(pageParam)) || 1);
+  const db = getDb();
+  const total = (
+    db.prepare("SELECT COUNT(*) as n FROM projects WHERE user_id = ?").get(user.id) as { n: number }
+  ).n;
+  const rows = db
     .prepare(
       `SELECT p.*, (SELECT COUNT(*) FROM clips c WHERE c.project_id = p.id) as clip_count
-       FROM projects p WHERE p.user_id = ? ORDER BY p.created_at DESC`,
+       FROM projects p WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT ? OFFSET ?`,
     )
-    .all(user.id) as Array<ProjectRow & { clip_count: number }>;
+    .all(user.id, PAGE_SIZE, (page - 1) * PAGE_SIZE) as Array<ProjectRow & { clip_count: number }>;
+  const totalPages = Math.max(1, Math.ceil((Number(total) || 0) / PAGE_SIZE));
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -53,10 +66,13 @@ export default async function ProjectsPage() {
             >
               <div className="relative aspect-video overflow-hidden bg-[#0a1222]">
                 {project.thumbnail_key ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={signUrl(project.thumbnail_key, 3600)}
                     alt=""
+                    width={640}
+                    height={360}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                   />
                 ) : (
@@ -94,6 +110,30 @@ export default async function ProjectsPage() {
               </div>
             </Link>
           ))}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-3 text-xs text-muted">
+          <span>
+            Page {page} of {totalPages} · {Number(total) || 0} projects
+          </span>
+          <div className="flex gap-2">
+            {page > 1 ? (
+              <Link href={`/dashboard/projects?page=${page - 1}`} className="btn btn-secondary btn-sm">
+                Previous
+              </Link>
+            ) : (
+              <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">Previous</span>
+            )}
+            {page < totalPages ? (
+              <Link href={`/dashboard/projects?page=${page + 1}`} className="btn btn-secondary btn-sm">
+                Next
+              </Link>
+            ) : (
+              <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">Next</span>
+            )}
+          </div>
         </div>
       )}
     </div>

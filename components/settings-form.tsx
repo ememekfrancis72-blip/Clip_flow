@@ -106,7 +106,6 @@ export function SettingsForm({
         </h2>
         <div className="mt-4 flex items-center gap-3">
           {user.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={user.avatarUrl}
               alt=""

@@ -1,15 +1,16 @@
 import crypto from "node:crypto";
+import { config } from "@/lib/config";
+import { applyPaidPayment, getPayment, paystackEnabled } from "@/lib/billing";
 import { getDb, now, uid } from "@/lib/db";
-import { config, PLANS } from "@/lib/config";
-import { ensureSubscription } from "@/lib/auth";
 import { fail, json } from "@/lib/api";
 
 /**
- * Paystack webhook. Only a signature-verified charge.success upgrades a plan —
- * the redirect back to the dashboard never grants entitlements by itself.
+ * Paystack webhook. Only a signature-verified charge.success upgrades a plan,
+ * and each reference is applied at most once, so Paystack's retries cannot
+ * refill credits or extend a subscription twice.
  */
 export async function POST(req: Request) {
-  if (!config.paystackKey) return fail("Payments are not configured.", 503);
+  if (!paystackEnabled()) return fail("Payments are not configured.", 503);
   const raw = await req.text();
   const signature = req.headers.get("x-paystack-signature") ?? "";
   const expected = crypto.createHmac("sha512", config.paystackKey).update(raw).digest("hex");
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
       reference?: string;
       amount?: number;
       currency?: string;
+      channel?: string;
       customer?: { email?: string };
       metadata?: { userId?: string; plan?: string };
     };
@@ -39,30 +41,44 @@ export async function POST(req: Request) {
   if (event.event !== "charge.success" || event.data?.status !== "success") {
     return json({ ok: true, ignored: true });
   }
+  const reference = event.data.reference;
   const userId = event.data.metadata?.userId;
-  const planId = event.data.metadata?.plan === "pro" ? "pro" : null;
-  if (!userId || !planId) return json({ ok: true, ignored: true });
+  if (!reference || !userId || event.data.metadata?.plan !== "pro") {
+    return json({ ok: true, ignored: true });
+  }
 
   const db = getDb();
-  const user = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
-  if (!user) return fail("Unknown user in webhook metadata.", 404);
+  const user = db.prepare("SELECT id FROM users WHERE id = ?").get(userId) as
+    | { id: string }
+    | undefined;
+  if (!user) return json({ ok: true, ignored: true, reason: "unknown_user" });
 
-  ensureSubscription(userId);
-  const plan = PLANS.pro;
-  const renewal = new Date(Date.now() + 30 * 864e5).toISOString();
-  db.prepare("UPDATE users SET plan = 'pro' WHERE id = ?").run(userId);
-  db.prepare(
-    "UPDATE subscriptions SET plan = 'pro', status = 'active', credits_remaining = ?, renewal_date = ?, updated_at = ? WHERE user_id = ?",
-  ).run(plan.credits, renewal, now(), userId);
-  db.prepare(
-    "INSERT INTO credit_ledger (id, user_id, project_id, delta, balance, reason, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?)",
-  ).run(
-    uid(),
-    userId,
-    plan.credits,
-    plan.credits,
-    `Pro subscription payment ${event.data.reference ?? ""}`.trim(),
-    now(),
-  );
-  return json({ ok: true });
+  let payment = getPayment(reference);
+  if (!payment) {
+    // A signed event for a reference we did not record (for example a payment
+    // created before this table existed). Record it so it can be applied once.
+    db.prepare(
+      "INSERT OR IGNORE INTO payments (id, user_id, provider, reference, plan, amount, currency, status, created_at) VALUES (?, ?, 'paystack', ?, 'pro', ?, ?, 'pending', ?)",
+    ).run(
+      uid(),
+      userId,
+      reference,
+      Number(event.data.amount) || 0,
+      String(event.data.currency || "NGN").toUpperCase(),
+      now(),
+    );
+    payment = getPayment(reference);
+  }
+  if (!payment) return json({ ok: true, ignored: true, reason: "unrecorded_payment" });
+  if (payment.user_id !== userId) {
+    return json({ ok: true, ignored: true, reason: "user_mismatch" });
+  }
+  const amount = Number(event.data.amount) || 0;
+  const currency = String(event.data.currency || "").toUpperCase();
+  if (amount < payment.amount || (currency && currency !== payment.currency.toUpperCase())) {
+    return json({ ok: true, ignored: true, reason: "amount_mismatch" });
+  }
+
+  const result = applyPaidPayment(reference, String(event.data.channel || ""));
+  return json({ ok: true, applied: result.applied, plan: result.plan });
 }

@@ -20,7 +20,11 @@ export async function GET(req: Request, { params }: Params) {
   if (!project) return fail("Project not found.", 404);
 
   const clips = db
-    .prepare("SELECT * FROM clips WHERE project_id = ? ORDER BY start_time ASC")
+    .prepare(
+      `SELECT id, project_id, user_id, title, description, start_time, end_time, duration,
+              engagement_score, reason, status, settings, thumbnail_key, video_key, created_at, updated_at
+       FROM clips WHERE project_id = ? ORDER BY start_time ASC`,
+    )
     .all(id) as ClipRow[];
   const transcript = db
     .prepare("SELECT language, alignment, provider, content FROM transcripts WHERE project_id = ? ORDER BY created_at DESC LIMIT 1")
@@ -36,7 +40,7 @@ export async function GET(req: Request, { params }: Params) {
     project: serializeProject(project),
     twitch: { configured: twitchConfigured(), connected: Boolean(twitchConnection) },
     job: serializeJob(latestJob(id)),
-    clips: clips.map((clip) => serializeClip(clip, project.title)),
+    clips: clips.map((clip) => serializeClip(clip, project.title, { transcript: false })),
     transcript: transcript
       ? {
           language: transcript.language,

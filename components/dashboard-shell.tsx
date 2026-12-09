@@ -19,6 +19,7 @@ import {
   Film,
 } from "lucide-react";
 import { Badge, Logo, cx } from "./ui";
+import { ThemeToggle } from "./theme-toggle";
 
 type User = {
   name: string;
@@ -43,7 +44,6 @@ function Avatar({ user, size = 32 }: { user: User; size?: number }) {
   const [broken, setBroken] = useState(false);
   if (user.avatarUrl && !broken) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
       <img
         src={user.avatarUrl}
         alt=""
@@ -77,10 +77,6 @@ export function DashboardShell({ user, children }: { user: User; children: React
     exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
   useEffect(() => {
-    setMenuOpen(null);
-  }, [pathname]);
-
-  useEffect(() => {
     if (!menuOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Element | null;
@@ -109,7 +105,10 @@ export function DashboardShell({ user, children }: { user: User; children: React
         <Link
           key={link.href}
           href={link.href}
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setOpen(false);
+            setMenuOpen(null);
+          }}
           className={cx("sidebar-link", isActive(link.href, link.exact) && "sidebar-link-active")}
         >
           <link.icon size={17} strokeWidth={2} />
@@ -121,7 +120,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
 
   const accountMenu = (
     <div
-      className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
+      className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl dropdown-shell"
       role="menu"
       aria-label="Account menu"
     >
@@ -142,6 +141,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
         <Link
           href="/dashboard/settings"
           role="menuitem"
+          onClick={() => setMenuOpen(null)}
           className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-mist hover:bg-panel-2"
         >
           <Settings size={15} className="text-muted" /> Account settings
@@ -149,6 +149,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
         <Link
           href="/dashboard/subscription"
           role="menuitem"
+          onClick={() => setMenuOpen(null)}
           className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-mist hover:bg-panel-2"
         >
           <CreditCard size={15} className="text-muted" /> Subscription
@@ -179,7 +180,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
         <Link
           href="/dashboard/subscription"
           onClick={() => setOpen(false)}
-          className="mt-2 inline-flex items-center gap-1 text-[0.72rem] font-semibold text-violet-soft hover:text-white"
+          className="mt-2 inline-flex items-center gap-1 text-[0.72rem] font-semibold text-violet-soft hover:text-mist"
         >
           <Sparkles size={12} /> {user.plan === "pro" ? "Manage plan" : "Upgrade for more"}
         </Link>
@@ -222,7 +223,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-line/60 bg-[#050811]/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <header className="header-blur sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-line/60 bg-void/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -241,6 +242,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <span className="hidden items-center gap-1.5 rounded-full border border-line bg-panel-2 px-3 py-1.5 text-xs font-semibold text-mist sm:inline-flex">
               <Sparkles size={13} className="text-violet-soft" />
               {user.credits} credits
@@ -254,7 +256,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
               <button
                 type="button"
                 onClick={() => setMenuOpen((value) => (value === "header" ? null : "header"))}
-                className="rounded-full ring-offset-2 ring-offset-[#050811] transition hover:ring-2 hover:ring-violet/50"
+                className="rounded-full ring-offset-2 ring-offset-void transition hover:ring-2 hover:ring-violet/50"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen === "header"}
                 aria-label="Open account menu"

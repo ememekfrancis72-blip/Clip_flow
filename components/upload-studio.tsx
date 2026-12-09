@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -81,17 +81,25 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
   const [aspect, setAspect] = useState("9:16");
   const [preset, setPreset] = useState("bold");
   const [transcript, setTranscript] = useState("");
+  const [prompt, setPrompt] = useState("");
   const [showOptions, setShowOptions] = useState(false);
+
+  // Customize your clips: analysis range + clip duration
+  const [rangeMode, setRangeMode] = useState<"entire" | "custom">("entire");
+  const [analysisStart, setAnalysisStart] = useState("00:00:00");
+  const [analysisEnd, setAnalysisEnd] = useState("");
+  const [clipDurMode, setClipDurMode] = useState<"preset" | "exact" | "range">("preset");
+  const [clipDurPreset, setClipDurPreset] = useState("30-60");
+  const [exactDuration, setExactDuration] = useState(30);
+  const [minDur, setMinDur] = useState(30);
+  const [maxDur, setMaxDur] = useState(60);
+  const [showClipSettings, setShowClipSettings] = useState(false);
   const [showTranscript, setShowTranscript] = useState(providers.transcription === "manual");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (initialUrl) setUrl(initialUrl);
-  }, [initialUrl]);
 
   const counts = useMemo(
     () => [3, 5, 10, 15].filter((n) => n <= plan.maxClips),
@@ -114,14 +122,75 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
     if (!title) setTitle(next.name.replace(/\.[^.]+$/, "").slice(0, 90));
   }
 
+  function timeToSeconds(t: string): number | null {
+    const s = t.trim();
+    if (!s) return null;
+    const parts = s.split(":").map((p) => Number(p.trim()));
+    if (parts.some((n) => !Number.isFinite(n))) return null;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 1) return parts[0];
+    return null;
+  }
+
   function optionsPayload() {
+    const aStart = rangeMode === "custom" ? timeToSeconds(analysisStart) : null;
+    const aEnd = rangeMode === "custom" ? timeToSeconds(analysisEnd) : null;
+    let min: number | null = null;
+    let max: number | null = null;
+    let exact = false;
+    if (clipDurMode === "exact") {
+      min = exactDuration;
+      max = exactDuration;
+      exact = true;
+    } else if (clipDurMode === "range") {
+      min = minDur;
+      max = maxDur;
+    } else {
+      // preset: map clipDurPreset to min/max via known presets
+      const presetMap: Record<string, [number, number]> = {
+        "10-30": [10, 30],
+        "15-30": [15, 30],
+        "30-60": [30, 60],
+        "60-90": [60, 90],
+        "90-120": [90, 120],
+        "90-180": [90, 180],
+        "120-180": [120, 180],
+      };
+      const r = presetMap[clipDurPreset];
+      if (r) {
+        min = r[0];
+        max = r[1];
+      }
+    }
+    const effectiveClipLength =
+      clipDurMode === "preset" ? clipDurPreset : "custom";
     return {
       title: title.trim(),
-      clipLength,
+      clipLength: effectiveClipLength,
       clipCount,
       aspectRatio: aspect,
       captionPreset: preset,
       transcript: transcript.trim() || undefined,
+      aiPrompt: prompt.trim() || undefined,
+      aiSettings: prompt.trim()
+        ? JSON.stringify({
+            durationRange: min && max ? "custom" : clipLength === "auto" ? "30-60" : clipLength,
+            clipCount,
+            selectionPreference: "balanced",
+            aspectRatio: aspect,
+            quickCategories: [],
+            minClipDuration: min,
+            maxClipDuration: max,
+            customMin: min ?? undefined,
+            customMax: max ?? undefined,
+          })
+        : undefined,
+      analysisStart: aStart,
+      analysisEnd: aEnd,
+      minClipDuration: min,
+      maxClipDuration: max,
+      clipDurationExact: exact,
     };
   }
 
@@ -302,9 +371,10 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
         <div className="space-y-4">
           {tab === "upload" ? (
             <div
-              className={cx(
+                              className={cx(
                 "card relative flex min-h-[240px] flex-col items-center justify-center border-dashed p-6 text-center transition",
                 dragging ? "border-violet bg-violet/5" : "",
+                busy ? "opacity-50 pointer-events-none" : "",
               )}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -415,6 +485,23 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
               </div>
             </div>
           )}
+
+          <div className="card p-4 border-violet-soft/30">
+            <label className="label inline-flex items-center gap-2" htmlFor="aiPrompt">
+              <Sparkles size={14} className="text-violet-soft" /> Tell the AI what to clip
+            </label>
+            <textarea
+              id="aiPrompt"
+              className="input min-h-[96px] resize-y"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="e.g. Find the moments where the founder talks about pricing and growth, 30–60s clips"
+              disabled={busy}
+            />
+            <p className="mt-2 text-xs text-muted">
+              Optional. When provided, the AI analyses the whole video and surfaces ranked candidates for review before rendering.
+            </p>
+          </div>
 
           <div className="card p-4">
             <label className="label" htmlFor="title">Project title</label>
@@ -528,7 +615,109 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
         </div>
       </div>
 
-      <div className="mt-5 card p-4">
+      <div className="mt-4 card p-4">
+        <button
+          type="button"
+          onClick={() => setShowClipSettings((v) => !v)}
+          className="flex w-full items-center justify-between text-sm font-semibold text-mist"
+        >
+          <span className="inline-flex items-center gap-2"><Sparkles size={15} className="text-violet-soft" /> Customize your clips</span>
+          <ChevronDown size={16} className={cx("text-muted transition", showClipSettings && "rotate-180")} />
+        </button>
+        <p className="mt-1 text-[0.68rem] text-muted">Optional. Control which part of the video is analyzed and how long each clip should be.</p>
+        {showClipSettings && (
+          <div className="mt-3 space-y-4">
+            <div>
+              <span className="label">Analyze video range</span>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setRangeMode("entire")} className={cx("chip", rangeMode === "entire" && "chip-active")}>Entire video</button>
+                <button type="button" onClick={() => { setRangeMode("custom"); setAnalysisStart("00:00:00"); setAnalysisEnd("00:05:00"); }} className={cx("chip", rangeMode === "custom" && "chip-active")}>Custom range</button>
+                <button type="button" onClick={() => { setRangeMode("custom"); setAnalysisStart("00:00:00"); setAnalysisEnd("00:05:00"); }} className="chip">First 5 min</button>
+                <button type="button" onClick={() => { setRangeMode("custom"); setAnalysisStart("00:00:00"); setAnalysisEnd("00:10:00"); }} className="chip">First 10 min</button>
+                <button type="button" onClick={() => { setRangeMode("custom"); setAnalysisStart("00:00:00"); setAnalysisEnd("00:30:00"); }} className="chip">First 30 min</button>
+              </div>
+              {rangeMode === "custom" && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className="text-xs text-muted">
+                    Start (HH:MM:SS)
+                    <input className="input mt-1" value={analysisStart} onChange={(e) => setAnalysisStart(e.target.value)} disabled={busy} />
+                  </label>
+                  <label className="text-xs text-muted">
+                    End (HH:MM:SS)
+                    <input className="input mt-1" value={analysisEnd} onChange={(e) => setAnalysisEnd(e.target.value)} disabled={busy} />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <span className="label">Clip duration</span>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {[
+                  { id: "preset", label: "Preset" },
+                  { id: "exact", label: "Exact" },
+                  { id: "range", label: "Custom range" },
+                ].map((m) => (
+                  <button key={m.id} type="button" onClick={() => setClipDurMode(m.id as typeof clipDurMode)} className={cx("chip", clipDurMode === m.id && "chip-active")}>{m.label}</button>
+                ))}
+              </div>
+              {clipDurMode === "preset" && (
+                <select className="select mt-2" value={clipDurPreset} onChange={(e) => setClipDurPreset(e.target.value)} disabled={busy}>
+                  <option value="10-30">10–30 seconds</option>
+                  <option value="15-30">15–30 seconds</option>
+                  <option value="30-60">30–60 seconds</option>
+                  <option value="60-90">60–90 seconds</option>
+                  <option value="90-120">90–120 seconds</option>
+                  <option value="90-180">90–180 seconds</option>
+                  <option value="120-180">120–180 seconds</option>
+                </select>
+              )}
+              {clipDurMode === "exact" && (
+                <label className="mt-2 block text-xs text-muted">
+                  Exact duration (seconds)
+                  <input type="number" min={5} max={600} className="input mt-1" value={exactDuration} onChange={(e) => setExactDuration(Number(e.target.value))} disabled={busy} />
+                </label>
+              )}
+              {clipDurMode === "range" && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className="text-xs text-muted">
+                    Minimum (sec)
+                    <input type="number" min={5} max={600} className="input mt-1" value={minDur} onChange={(e) => setMinDur(Number(e.target.value))} disabled={busy} />
+                  </label>
+                  <label className="text-xs text-muted">
+                    Maximum (sec)
+                    <input type="number" min={5} max={600} className="input mt-1" value={maxDur} onChange={(e) => setMaxDur(Number(e.target.value))} disabled={busy} />
+                  </label>
+                </div>
+              )}
+              <div className="mt-2">
+                <label className="text-xs text-muted">
+                  Preferred length slider
+                  <input
+                    type="range"
+                    min={5}
+                    max={300}
+                    value={clipDurMode === "exact" ? exactDuration : clipDurMode === "range" ? Math.round((minDur + maxDur) / 2) : 45}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (clipDurMode === "exact") setExactDuration(v);
+                      else if (clipDurMode === "range") { setMinDur(Math.max(5, v - 15)); setMaxDur(v + 15); }
+                      else setClipDurPreset("30-60");
+                    }}
+                    className="mt-1 w-full"
+                    disabled={busy}
+                  />
+                </label>
+                <p className="text-[0.68rem] text-muted">
+                  Selected: {clipDurMode === "exact" ? `${exactDuration}s` : clipDurMode === "range" ? `${minDur}–${maxDur}s` : clipDurPreset.replace("-", "–") + "s"}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-5 card p-4 animate-fade-up">
         {busy && (
           <div className="mb-3">
             <div className="flex items-center justify-between text-xs">

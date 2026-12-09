@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -23,6 +24,7 @@ import {
 import { Badge, EmptyState, ProgressBar, ProvidersNote, Spinner } from "./ui";
 import { ClipGrid, type ClipData } from "./clip-grid";
 import { AttachSource } from "./attach-source";
+import { AiClipPanel } from "./ai-clip-panel";
 import { KIND_LABEL, PLATFORM_LABEL, type Platform } from "@/lib/providers/parse";
 import { formatDuration, relativeTime, statusLabel } from "@/lib/format";
 import { useToast } from "./toast";
@@ -52,6 +54,7 @@ type ProjectData = {
   aspectRatio: string;
   captionPreset: string;
   transcriptMode: string | null;
+  aiPrompt: string | null;
   createdAt: string;
 };
 
@@ -79,6 +82,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
   providers: { transcription: string; moments: string; workerMode: string };
 }) {
   const toast = useToast();
+  const router = useRouter();
   const [data, setData] = useState<{
     project: ProjectData;
     job: JobData;
@@ -89,20 +93,23 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [zipping, setZipping] = useState(false);
+  const [pollNonce, setPollNonce] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch(`/api/projects/${projectId}`, { cache: "no-store" });
+      const res = await fetch(`/api/projects/${projectId}`, { cache: "no-store", signal });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || "Could not load this project.");
       }
       const json = (await res.json()) as typeof data;
+      if (signal?.aborted) return null;
       setData(json);
       setError(null);
       return json;
     } catch (err) {
+      if (signal?.aborted) return null;
       setError(err instanceof Error ? err.message : "Could not load this project.");
       return null;
     }
@@ -110,26 +117,63 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
 
   useEffect(() => {
     let cancelled = false;
-    const poll = async () => {
-      const next = await load();
+    let controller: AbortController | null = null;
+    const ACTIVE_TTL = 2500;
+    const HIDDEN_TTL = 12000;
+
+    const clear = () => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+    };
+    const schedule = (ms: number) => {
+      clear();
       if (cancelled) return;
+      timer.current = setTimeout(() => void poll(), ms);
+    };
+
+    const poll = async () => {
+      if (cancelled) return;
+      // Save data/battery while the tab is in the background.
+      if (typeof document !== "undefined" && document.hidden) {
+        schedule(HIDDEN_TTL);
+        return;
+      }
+      controller?.abort();
+      controller = new AbortController();
+      const next = await load(controller.signal);
+      if (cancelled) return;
+      const status = next?.project.status;
       const active =
-        next &&
+        !!status &&
         [
           "queued",
           "processing",
           "uploading",
           "validating_url",
           "retrieving_metadata",
-        ].includes(next.project.status);
-      timer.current = setTimeout(poll, active ? 2200 : 15000);
+        ].includes(status);
+      // Terminal states stop polling entirely; no idle timer keeps running.
+      if (active) schedule(ACTIVE_TTL);
     };
+
+    const onVisible = () => {
+      if (!document.hidden) {
+        clear();
+        schedule(0);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
     void poll();
     return () => {
       cancelled = true;
-      if (timer.current) clearTimeout(timer.current);
+      clear();
+      controller?.abort();
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load]);
+  }, [load, pollNonce]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -165,6 +209,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || "Could not restart processing.");
       toast.push({ title: "Processing restarted", tone: "success" });
+      setPollNonce((n) => n + 1);
       await load();
     } catch (err) {
       toast.push({ title: "Retry failed", description: err instanceof Error ? err.message : undefined, tone: "error" });
@@ -179,7 +224,8 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
     try {
       const res = await fetch(`/api/projects/${projectId}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Could not delete the project.");
-      window.location.href = "/dashboard/projects";
+      router.push("/dashboard/projects");
+      router.refresh();
     } catch (err) {
       toast.push({ title: "Delete failed", description: err instanceof Error ? err.message : undefined, tone: "error" });
       setBusy(false);
@@ -282,7 +328,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
                 href={project.sourceUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex items-center gap-1 font-medium text-violet-soft hover:text-white"
+                className="inline-flex items-center gap-1 font-medium text-violet-soft hover:text-mist"
               >
                 Open source <ExternalLink size={10} />
               </a>
@@ -357,7 +403,6 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
           <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
             <div className="overflow-hidden rounded-xl border border-line bg-panel-2/40">
               {project.sourceThumbnailUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img src={project.sourceThumbnailUrl} alt="" className="aspect-video w-full object-cover" />
               ) : (
                 <div className="grid aspect-video place-items-center text-muted">
@@ -501,6 +546,10 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
           description="The analysis finished but no usable moments were found. Try a longer clip length or a project with more speech."
           action={<Link href="/dashboard/create" className="btn btn-primary btn-sm"><Wand2 size={15} /> Try another video</Link>}
         />
+      )}
+
+      {completed && (
+        <AiClipPanel projectId={projectId} initialPrompt={project.aiPrompt} />
       )}
 
       {active && clips.length > 0 && (

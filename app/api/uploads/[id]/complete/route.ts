@@ -32,8 +32,18 @@ export async function POST(req: Request, { params }: Params) {
   const target = resolveKey(project.original_video_key);
   ensureParent(target);
 
+  let out: fs.WriteStream | null = null;
   try {
-    const out = fs.createWriteStream(target);
+    out = fs.createWriteStream(target);
+    const writeState: { error: Error | null } = { error: null };
+    out.on("error", (error) => {
+      writeState.error = error;
+    });
+    await new Promise<void>((resolve, reject) => {
+      out!.once("open", () => resolve());
+      out!.once("error", reject);
+    });
+
     for (let i = 0; i < totalChunks; i += 1) {
       const partPath = `${partsDir}/part-${i}`;
       if (!fs.existsSync(partPath)) throw new Error(`Upload is missing part ${i + 1} of ${totalChunks}.`);
@@ -41,10 +51,12 @@ export async function POST(req: Request, { params }: Params) {
         const stream = fs.createReadStream(partPath);
         stream.on("error", reject);
         stream.on("end", () => resolve());
-        stream.pipe(out, { end: false });
+        stream.pipe(out!, { end: false });
       });
+      if (writeState.error) throw writeState.error;
     }
-    await new Promise<void>((resolve) => out.end(() => resolve()));
+    await new Promise<void>((resolve) => out!.end(() => resolve()));
+    if (writeState.error) throw writeState.error;
 
     const stat = fs.statSync(target);
     if (stat.size !== totalSize) {
@@ -86,6 +98,18 @@ export async function POST(req: Request, { params }: Params) {
     startInlineWorker();
     return json({ ok: true, projectId: id, jobId, duration: info.duration, width: info.width, height: info.height }, 201);
   } catch (error) {
+    // Release the file handle and remove a partial file so a failed finalise
+    // cannot leak a descriptor or leave a corrupt source behind.
+    try {
+      out?.destroy();
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (fs.existsSync(target)) fs.rmSync(target, { force: true });
+    } catch {
+      /* ignore */
+    }
     cleanupWork(id);
     const message = error instanceof Error ? error.message : "Upload could not be finalized.";
     db.prepare("UPDATE projects SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?").run(

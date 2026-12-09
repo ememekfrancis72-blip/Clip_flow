@@ -90,22 +90,37 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
 
 export function getUserByToken(token: string): SessionUser | null {
   const db = getDb();
-  const session = db
-    .prepare("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?")
-    .get(hashToken(token)) as { user_id: string; expires_at: string } | undefined;
-  if (!session) return null;
-  if (new Date(session.expires_at).getTime() < Date.now()) {
+  // One join instead of session + user + subscription lookups. This runs on
+  // every dashboard render (layout and page) and on every API call, so the
+  // saved round-trips add up on a slow phone connection.
+  const row = db
+    .prepare(
+      `SELECT u.*, s.id as sub_id, s.credits_remaining, s.renewal_date
+       FROM sessions se
+       JOIN users u ON u.id = se.user_id
+       LEFT JOIN subscriptions s ON s.user_id = u.id
+       WHERE se.token_hash = ? AND se.expires_at > ?`,
+    )
+    .get(hashToken(token), now()) as
+    | (UserRow & {
+        sub_id: string | null;
+        credits_remaining: number | null;
+        renewal_date: string | null;
+      })
+    | undefined;
+  if (!row) {
     db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
     return null;
   }
-  const row = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id) as
-    | UserRow
-    | undefined;
-  if (!row) return null;
-  const sub = ensureSubscription(row.id);
   const user = publicUser(row);
-  user.credits = sub.credits_remaining;
-  user.renewalDate = sub.renewal_date;
+  if (row.sub_id) {
+    user.credits = Number(row.credits_remaining) || 0;
+    user.renewalDate = row.renewal_date;
+  } else {
+    const sub = ensureSubscription(row.id);
+    user.credits = sub.credits_remaining;
+    user.renewalDate = sub.renewal_date;
+  }
   return user;
 }
 

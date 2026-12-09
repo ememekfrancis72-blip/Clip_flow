@@ -1,7 +1,11 @@
 import { signUrl } from "./storage";
 import type { ClipRow, JobRow, ProjectRow } from "./types";
 
-export function serializeClip(row: ClipRow, projectTitle?: string) {
+export function serializeClip(
+  row: ClipRow,
+  projectTitle?: string,
+  opts: { transcript?: boolean } = {},
+) {
   let settings: Record<string, unknown> = {};
   try {
     settings = JSON.parse(row.settings);
@@ -17,7 +21,8 @@ export function serializeClip(row: ClipRow, projectTitle?: string) {
     startTime: row.start_time,
     endTime: row.end_time,
     duration: row.duration,
-    transcript: row.transcript,
+    // Lists do not need the full transcript; it can be hundreds of KB per clip.
+    transcript: opts.transcript === false ? "" : row.transcript,
     score: row.engagement_score,
     reason: row.reason,
     status: row.status,
@@ -59,6 +64,13 @@ export function serializeProject(row: ProjectRow) {
     aspectRatio: row.aspect_ratio,
     captionPreset: row.caption_preset,
     transcriptMode: row.transcript_mode,
+    aiPrompt: row.ai_prompt,
+    aiSettings: row.ai_settings,
+    analysisStart: row.analysis_start,
+    analysisEnd: row.analysis_end,
+    minClipDuration: row.min_clip_duration,
+    maxClipDuration: row.max_clip_duration,
+    clipDurationExact: row.clip_duration_exact === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

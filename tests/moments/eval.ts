@@ -1,4 +1,4 @@
-import { heuristicCandidates, type ClipCandidate } from "../../lib/moments";
+import { heuristicCandidates, lengthRange, type ClipCandidate } from "../../lib/moments";
 import { FIXTURES } from "./fixtures";
 
 /**
@@ -46,7 +46,7 @@ type FixtureResult = {
 };
 
 function scoreFixture(fixture: (typeof FIXTURES)[number]): FixtureResult {
-  const clips = heuristicCandidates(fixture.segments, fixture.duration, COUNT, LENGTH_ID);
+  const clips = heuristicCandidates(fixture.segments, fixture.duration, COUNT, lengthRange(LENGTH_ID));
 
   let matched = 0;
   let iouTotal = 0;

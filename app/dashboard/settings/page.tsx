@@ -17,6 +17,9 @@ export default async function SettingsPage() {
   if (!user) redirect("/login");
   const settings = getUserSettings(user.id);
   const db = getDb();
+  const account = db
+    .prepare("SELECT created_at FROM users WHERE id = ?")
+    .get(user.id) as { created_at: string } | undefined;
 
   const projects = db
     .prepare("SELECT id, file_size, thumbnail_key FROM projects WHERE user_id = ?")
@@ -56,7 +59,7 @@ export default async function SettingsPage() {
         email: user.email,
         plan: user.plan,
         credits: user.credits,
-        joined: formatDate(new Date().toISOString()),
+        joined: formatDate(account?.created_at),
         avatarUrl: user.avatarUrl,
         googleLinked: googleLinked(user.id),
         hasPassword: hasPassword(user.id),

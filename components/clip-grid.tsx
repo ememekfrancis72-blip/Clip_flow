@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, Film, Pencil, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { Badge, ScoreRing, Spinner, cx } from "./ui";
 import { formatClock, formatDuration } from "@/lib/format";
@@ -41,6 +41,16 @@ export function ClipGrid({ clips, selectable = true, showProject = false, onDele
   const [busyId, setBusyId] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [zipping, setZipping] = useState(false);
+  const pollers = useRef<Set<ReturnType<typeof setInterval>>>(new Set());
+
+  // Never leave a re-render poll running after the grid unmounts.
+  useEffect(() => {
+    const active = pollers.current;
+    return () => {
+      active.forEach((id) => clearInterval(id));
+      active.clear();
+    };
+  }, []);
 
   async function downloadSelected() {
     if (!selected.size) return;
@@ -120,18 +130,24 @@ export function ClipGrid({ clips, selectable = true, showProject = false, onDele
       if (!res.ok) throw new Error(data.error || "Could not start the re-render.");
       toast.push({ title: "Re-render queued", description: "Refresh in a moment to see the updated file." });
       if (data.jobId) {
+        const jobId = data.jobId;
         const poll = setInterval(async () => {
-          const jobRes = await fetch(`/api/jobs/${data.jobId}`);
+          // Pause polling in a background tab to save battery and requests.
+          if (typeof document !== "undefined" && document.hidden) return;
+          const jobRes = await fetch(`/api/jobs/${jobId}`, { cache: "no-store" });
           const job = (await jobRes.json().catch(() => ({}))) as { job?: { status: string; error?: string } };
           if (job.job?.status === "completed") {
             clearInterval(poll);
+            pollers.current.delete(poll);
             toast.push({ title: "Clip re-rendered", tone: "success" });
             onRegenerated?.(clip);
           } else if (job.job?.status === "failed") {
             clearInterval(poll);
+            pollers.current.delete(poll);
             toast.push({ title: "Re-render failed", description: job.job.error, tone: "error" });
           }
         }, 1600);
+        pollers.current.add(poll);
       }
     } catch (error) {
       toast.push({
@@ -170,23 +186,26 @@ export function ClipGrid({ clips, selectable = true, showProject = false, onDele
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        {visible.map((clip) => {
+        {visible.map((clip, i) => {
           const isSelected = selected.has(clip.id);
           const rendering = clip.status === "rendering";
           return (
             <div
               key={clip.id}
               className={cx(
-                "card card-hover group overflow-hidden",
+                "card card-hover group overflow-hidden stagger-enter",
                 isSelected && "border-violet/70 ring-1 ring-violet/40",
               )}
+              style={{ animationDelay: `${Math.min(i, 8) * 0.06}s` }}
             >
               <div className="relative aspect-[9/16] overflow-hidden bg-[#080f1d]">
                 {clip.thumbnailUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={clip.thumbnailUrl}
                     alt={clip.title}
+                    width={360}
+                    height={640}
+                    decoding="async"
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                     loading="lazy"
                   />
@@ -306,7 +325,7 @@ export function ClipGrid({ clips, selectable = true, showProject = false, onDele
       </div>
 
       {playing && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm modal-shell">
           <div className="w-full max-w-md">
             <div className="mb-2 flex items-start justify-between gap-3">
               <div>
@@ -332,6 +351,7 @@ export function ClipGrid({ clips, selectable = true, showProject = false, onDele
                   controls
                   autoPlay
                   playsInline
+                  preload="metadata"
                   className="max-h-[70vh] w-full"
                 />
               ) : (

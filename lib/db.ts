@@ -6,7 +6,6 @@ import crypto from "node:crypto";
 const DB_PATH = path.resolve(process.env.DATABASE_PATH || "data/clipflow.db");
 
 declare global {
-  // eslint-disable-next-line no-var
   var __clipflowDb: DatabaseSync | undefined;
 }
 
@@ -86,6 +85,13 @@ function init(): DatabaseSync {
       caption_preset TEXT NOT NULL DEFAULT 'bold',
       transcription_source TEXT NOT NULL DEFAULT 'auto',
       transcript_mode TEXT,
+      ai_prompt TEXT,
+      ai_settings TEXT,
+      analysis_start REAL,
+      analysis_end REAL,
+      min_clip_duration REAL,
+      max_clip_duration REAL,
+      clip_duration_exact INTEGER NOT NULL DEFAULT 0,
       charged INTEGER NOT NULL DEFAULT 0,
       platform TEXT,
       source_video_id TEXT,
@@ -141,6 +147,7 @@ function init(): DatabaseSync {
       project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       clip_id TEXT REFERENCES clips(id) ON DELETE CASCADE,
+      analysis_id TEXT REFERENCES ai_analyses(id) ON DELETE CASCADE,
       type TEXT NOT NULL DEFAULT 'process',
       status TEXT NOT NULL DEFAULT 'queued',
       stage TEXT NOT NULL DEFAULT 'queued',
@@ -175,6 +182,62 @@ function init(): DatabaseSync {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL DEFAULT 'paystack',
+      reference TEXT NOT NULL UNIQUE,
+      plan TEXT NOT NULL DEFAULT 'pro',
+      amount INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      channel TEXT,
+      created_at TEXT NOT NULL,
+      paid_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_analyses (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      prompt TEXT NOT NULL,
+      settings TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'queued',
+      stage TEXT NOT NULL DEFAULT 'queued',
+      progress INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      model TEXT,
+      token_usage INTEGER NOT NULL DEFAULT 0,
+      cost_estimate REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_analyses_project ON ai_analyses(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ai_analyses_user ON ai_analyses(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ai_candidates (
+      id TEXT PRIMARY KEY,
+      analysis_id TEXT NOT NULL REFERENCES ai_analyses(id) ON DELETE CASCADE,
+      start_time REAL NOT NULL,
+      end_time REAL NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      prompt_match REAL NOT NULL DEFAULT 0,
+      engagement REAL NOT NULL DEFAULT 0,
+      emotional REAL NOT NULL DEFAULT 0,
+      storytelling REAL NOT NULL DEFAULT 0,
+      hook REAL NOT NULL DEFAULT 0,
+      context REAL NOT NULL DEFAULT 0,
+      visual REAL NOT NULL DEFAULT 0,
+      overall REAL NOT NULL DEFAULT 0,
+      selected INTEGER NOT NULL DEFAULT 0,
+      clip_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_candidates_analysis ON ai_candidates(analysis_id, overall DESC);
+    CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS user_settings (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       data TEXT NOT NULL DEFAULT '{}',
@@ -194,6 +257,34 @@ function init(): DatabaseSync {
       updated_at TEXT NOT NULL,
       UNIQUE (user_id, platform)
     );
+
+    CREATE TABLE IF NOT EXISTS reframe_analyses (
+      id TEXT PRIMARY KEY,
+      clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+      tracking_mode TEXT NOT NULL DEFAULT 'face_tracking',
+      subject_id TEXT,
+      selected_track INTEGER,
+      aspect_ratio TEXT NOT NULL,
+      sample_interval REAL NOT NULL DEFAULT 0.5,
+      smoothing TEXT NOT NULL DEFAULT 'balanced',
+      camera TEXT NOT NULL DEFAULT 'smooth',
+      tracking_confidence REAL NOT NULL DEFAULT 0,
+      num_faces INTEGER NOT NULL DEFAULT 0,
+      num_tracks INTEGER NOT NULL DEFAULT 0,
+      fallback INTEGER NOT NULL DEFAULT 0,
+      fallback_reason TEXT,
+      crop_path TEXT NOT NULL,
+      preview_key TEXT,
+      status TEXT NOT NULL DEFAULT 'completed',
+      error_message TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_reframe_clip ON reframe_analyses(clip_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_jobs_user ON processing_jobs(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_clips_user_status ON clips(user_id, status, created_at DESC);
   `);
   migrate(db);
   return db;
@@ -202,7 +293,10 @@ function init(): DatabaseSync {
 /** Adds columns introduced after the first release without dropping data. */
 function migrate(db: DatabaseSync) {
   const tables: Record<string, Array<[string, string]>> = {
+    processing_jobs: [["analysis_id", "TEXT"]],
     projects: [
+      ["ai_prompt", "TEXT"],
+      ["ai_settings", "TEXT"],
       ["platform", "TEXT"],
       ["source_video_id", "TEXT"],
       ["source_content_type", "TEXT"],
@@ -212,6 +306,11 @@ function migrate(db: DatabaseSync) {
       ["source_live", "INTEGER NOT NULL DEFAULT 0"],
       ["source_media_url", "TEXT"],
       ["import_note", "TEXT"],
+      ["analysis_start", "REAL"],
+      ["analysis_end", "REAL"],
+      ["min_clip_duration", "REAL"],
+      ["max_clip_duration", "REAL"],
+      ["clip_duration_exact", "INTEGER NOT NULL DEFAULT 0"],
     ],
     users: [
       ["avatar_url", "TEXT NOT NULL DEFAULT ''"],

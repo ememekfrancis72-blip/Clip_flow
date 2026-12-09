@@ -16,40 +16,55 @@ const SORTS: Array<{ id: Sort; label: string }> = [
   { id: "longest", label: "Longest first" },
 ];
 
+const PAGE_SIZE = 48;
+
 export function ClipsLibrary() {
   const toast = useToast();
   const [clips, setClips] = useState<ClipData[] | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("recent");
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
-    async (search: string, order: Sort) => {
-      setLoading(true);
+    async (search: string, order: Sort, offset = 0) => {
+      if (offset === 0) setLoading(true);
+      else setLoadingMore(true);
       try {
-        const params = new URLSearchParams({ sort: order });
+        const params = new URLSearchParams({ sort: order, limit: String(PAGE_SIZE), offset: String(offset) });
         if (search.trim()) params.set("q", search.trim());
         const res = await fetch(`/api/clips?${params}`, { cache: "no-store" });
-        const data = (await res.json().catch(() => ({}))) as { clips?: ClipData[]; error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          clips?: ClipData[];
+          total?: number;
+          hasMore?: boolean;
+          error?: string;
+        };
         if (!res.ok) throw new Error(data.error || "Could not load clips.");
-        setClips(data.clips ?? []);
+        const incoming = data.clips ?? [];
+        setClips((prev) => (offset === 0 ? incoming : [...(prev ?? []), ...incoming]));
+        setTotal(data.total ?? incoming.length);
+        setHasMore(Boolean(data.hasMore));
         setError(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not load clips.");
       } finally {
         setLoading(false);
+        setLoadingMore(false);
       }
     },
     [],
   );
 
   useEffect(() => {
-    const handle = setTimeout(() => void load(query, sort), query ? 320 : 0);
+    const handle = setTimeout(() => void load(query, sort, 0), query ? 320 : 0);
     return () => clearTimeout(handle);
   }, [query, sort, load]);
 
-  const total = useMemo(() => clips?.length ?? 0, [clips]);
+  const totalCount = useMemo(() => total, [total]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -58,7 +73,7 @@ export function ClipsLibrary() {
           <p className="eyebrow">All clips</p>
           <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Your clip library.</h1>
           <p className="mt-1 text-sm text-muted">
-            {clips ? `${total} clip${total === 1 ? "" : "s"} across all projects` : "Loading clips…"}
+            {clips ? `${totalCount} clip${totalCount === 1 ? "" : "s"} across all projects` : "Loading clips…"}
           </p>
         </div>
         <Link href="/dashboard/create" className="btn btn-primary btn-sm">
@@ -128,15 +143,31 @@ export function ClipsLibrary() {
           }
         />
       ) : (
-        <ClipGrid
-          clips={clips}
-          showProject
-          onDeleted={(id) => {
-            setClips((prev) => (prev ? prev.filter((clip) => clip.id !== id) : prev));
-            toast.push({ title: "Clip deleted", tone: "success" });
-          }}
-          onRegenerated={() => void load(query, sort)}
-        />
+        <>
+          <ClipGrid
+            clips={clips}
+            showProject
+            onDeleted={(id) => {
+              setClips((prev) => (prev ? prev.filter((clip) => clip.id !== id) : prev));
+              setTotal((prev) => Math.max(0, prev - 1));
+              toast.push({ title: "Clip deleted", tone: "success" });
+            }}
+            onRegenerated={() => void load(query, sort, 0)}
+          />
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={loadingMore}
+                onClick={() => void load(query, sort, clips.length)}
+              >
+                {loadingMore ? <Spinner /> : null}
+                {loadingMore ? "Loading…" : `Load more (${Math.max(0, totalCount - clips.length)} left)`}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

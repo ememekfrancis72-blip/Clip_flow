@@ -13,7 +13,32 @@ export type ProjectOptions = {
   aspectRatio: AspectRatio;
   captionPreset: CaptionPreset;
   transcript: string;
+  aiPrompt: string;
+  aiSettings: string;
+  analysisStart: number | null;
+  analysisEnd: number | null;
+  minClipDuration: number | null;
+  maxClipDuration: number | null;
+  clipDurationExact: boolean;
 };
+
+function parseTimeToSeconds(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, value);
+  const s = String(value).trim();
+  if (!s) return null;
+  // HH:MM:SS or MM:SS or SS
+  if (/:/.test(s)) {
+    const parts = s.split(":").map((p) => Number(p.trim()));
+    if (parts.some((n) => !Number.isFinite(n))) return null;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 1) return parts[0];
+    return null;
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
 
 export function parseProjectOptions(
   input: Record<string, unknown>,
@@ -41,8 +66,36 @@ export function parseProjectOptions(
   ) as CaptionPreset;
 
   const transcript = String(input.transcript ?? "").slice(0, 2_000_000);
+  const aiPrompt = String(input.aiPrompt ?? input.ai_prompt ?? "").trim().slice(0, 2000);
+  const aiSettings = String(input.aiSettings ?? input.ai_settings ?? "").slice(0, 4000);
 
-  return { title, clipLength, clipCount, aspectRatio, captionPreset, transcript };
+  const analysisStart = parseTimeToSeconds(input.analysisStart ?? input.analysis_start);
+  const analysisEnd = parseTimeToSeconds(input.analysisEnd ?? input.analysis_end);
+  let minClipDuration = parseTimeToSeconds(input.minClipDuration ?? input.min_clip_duration);
+  let maxClipDuration = parseTimeToSeconds(input.maxClipDuration ?? input.max_clip_duration);
+  const clipDurationExact = Boolean(input.clipDurationExact ?? input.clip_duration_exact);
+  if (clipDurationExact && minClipDuration !== null && maxClipDuration === null) {
+    maxClipDuration = minClipDuration;
+  }
+  if (minClipDuration !== null && maxClipDuration !== null && minClipDuration > maxClipDuration) {
+    const t = minClipDuration; minClipDuration = maxClipDuration; maxClipDuration = t;
+  }
+
+  return {
+    title,
+    clipLength,
+    clipCount,
+    aspectRatio,
+    captionPreset,
+    transcript,
+    aiPrompt,
+    aiSettings,
+    analysisStart,
+    analysisEnd,
+    minClipDuration,
+    maxClipDuration,
+    clipDurationExact,
+  };
 }
 
 export const UPLOAD_EXTENSIONS = [

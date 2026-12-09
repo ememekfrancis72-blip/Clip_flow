@@ -59,7 +59,13 @@ export function ProgressBar({
         ? "linear-gradient(90deg,#0891b2,#22d3ee)"
         : "linear-gradient(90deg,#7c3aed,#6366f1,#22d3ee)";
   return (
-    <div className={cx("h-2 w-full overflow-hidden rounded-full bg-[#131f36]", className)}>
+    <div
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(v)}
+      className={cx("progress-bar-track h-2 w-full overflow-hidden rounded-full", className)}
+    >
       <div
         className="h-full rounded-full transition-[width] duration-500 ease-out"
         style={{ width: `${v}%`, background: gradient }}
@@ -74,7 +80,8 @@ export function ScoreRing({ score, size = 46 }: { score: number; size?: number }
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - value / 100);
-  const color = value >= 80 ? "#34d399" : value >= 60 ? "#a78bfa" : "#fbbf24";
+  const color =
+    value >= 80 ? "var(--success)" : value >= 60 ? "var(--violet)" : "var(--warning)";
   return (
     <span
       className="relative inline-grid place-items-center rounded-full"
@@ -82,7 +89,7 @@ export function ScoreRing({ score, size = 46 }: { score: number; size?: number }
       title={`Estimated engagement score: ${value}/100`}
     >
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={radius} stroke="#1e2b45" strokeWidth={stroke} fill="none" />
+        <circle cx={size / 2} cy={size / 2} r={radius} stroke="var(--track)" strokeWidth={stroke} fill="none" />
         <circle
           cx={size / 2}
           cy={size / 2}

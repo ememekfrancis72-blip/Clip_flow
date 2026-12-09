@@ -16,3 +16,7 @@ next-env.d.ts
 /freebuff-sites-build/
 /.open-next/
 /.wrangler/
+# Weglot generated files (weglot/cache/ stays in git)
+public/translations/
+weglot/metadata-*/
+weglot/*.log

@@ -43,7 +43,7 @@ export function HeroForm() {
     <div className="w-full max-w-2xl">
       <form
         onSubmit={submit}
-        className="flex flex-col gap-2 rounded-2xl border border-line bg-[#0a1222]/90 p-2 shadow-[0_20px_60px_-30px_rgba(2,6,18,.9)] backdrop-blur sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+        className="flex flex-col gap-2 rounded-2xl border border-line bg-panel/90 p-2 shadow-[0_20px_60px_-30px_var(--shadow-strong)] backdrop-blur sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
       >
         <div className="flex flex-1 items-center gap-2 px-3 py-2 sm:py-0">
           <Link2 size={17} className="shrink-0 text-muted" />
@@ -51,7 +51,7 @@ export function HeroForm() {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="Paste your video link here..."
-            className="w-full bg-transparent text-sm text-mist outline-none placeholder:text-[#6f7f9d]"
+            className="w-full bg-transparent text-sm text-mist outline-none placeholder:text-muted/70"
             aria-label="Video URL"
           />
         </div>

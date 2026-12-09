@@ -120,10 +120,10 @@ export default function HelpPage() {
           Inline mode runs the job queue inside the Next.js Node process. That works on a VM or
           container with persistent disk and FFmpeg, and is what this environment uses. Serverless
           platforms cannot run FFmpeg for minutes at a time and do not keep a durable queue, so use
-          <code className="mx-1 rounded bg-black/30 px-1 text-xs">WORKER_MODE=external</code>
+          <code className="mx-1 rounded bg-panel-2 px-1 text-xs">WORKER_MODE=external</code>
           with a long-running worker that loops over
-          <code className="mx-1 rounded bg-black/30 px-1 text-xs">POST /api/worker/run</code> using
-          <code className="mx-1 rounded bg-black/30 px-1 text-xs">Authorization: Bearer $WORKER_SECRET</code>.
+          <code className="mx-1 rounded bg-panel-2 px-1 text-xs">POST /api/worker/run</code> using
+          <code className="mx-1 rounded bg-panel-2 px-1 text-xs">Authorization: Bearer $WORKER_SECRET</code>.
           The worker needs the same storage volume and database.
         </p>
         <div className="mt-3 rounded-xl border border-amber-400/25 bg-amber-400/5 p-3 text-xs leading-relaxed text-amber-100/90">
@@ -170,7 +170,7 @@ export default function HelpPage() {
         </h2>
         <ul className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
           {[
-            ["Smart face tracking", "Reframing uses a centre crop plus manual x/y."],
+            ["Speaker diarization", "Face tracking follows the main visible subject; it does not identify who is speaking from audio."],
             ["B-roll insertion", "No licensed stock provider is connected."],
             ["Noise reduction", "No denoise model is wired up."],
             ["Email delivery", "Reset links and notifications surface in-app only."],

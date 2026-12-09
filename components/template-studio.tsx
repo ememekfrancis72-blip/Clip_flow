@@ -280,7 +280,6 @@ export function TemplateStudio({
             />
             <div className="mt-3 grid min-h-[120px] place-items-center rounded-xl border border-dashed border-line bg-panel-2/40 p-4">
               {logo ? (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img src={logo} alt="Brand logo" className="max-h-20 max-w-full object-contain" />
               ) : (
                 <div className="text-center text-xs text-muted">

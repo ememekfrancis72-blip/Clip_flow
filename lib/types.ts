@@ -37,6 +37,12 @@ export type ClipSettings = {
   background?: "none" | "blur";
   cropX?: number; // -1..1
   cropY?: number; // -1..1
+  reframeMode?: "auto" | "speaker" | "multi" | "center" | "manual";
+  reframeSubject?: "auto" | "person1" | "person2" | "person3";
+  reframeSensitivity?: "low" | "balanced" | "high";
+  reframeCamera?: "smooth" | "normal" | "responsive";
+  reframeZoom?: number;
+  reframeAnalysisId?: string;
   volume?: number; // 0..2
   normalizeAudio?: boolean;
   watermark?: boolean;
@@ -75,6 +81,13 @@ export type ProjectRow = {
   caption_preset: CaptionPreset;
   transcription_source: string;
   transcript_mode: string | null;
+  ai_prompt: string | null;
+  ai_settings: string | null;
+  analysis_start: number | null;
+  analysis_end: number | null;
+  min_clip_duration: number | null;
+  max_clip_duration: number | null;
+  clip_duration_exact: number;
   charged: number;
   created_at: string;
   updated_at: string;
@@ -116,6 +129,7 @@ export type JobRow = {
   project_id: string | null;
   user_id: string;
   clip_id: string | null;
+  analysis_id: string | null;
   type: string;
   status: string;
   stage: string;

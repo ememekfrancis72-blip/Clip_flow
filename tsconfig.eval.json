@@ -10,5 +10,5 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["tests/moments/**/*.ts", "lib/moments.ts", "lib/types.ts", "lib/config.ts"]
+  "include": ["tests/moments/**/*.ts", "tests/ai/**/*.ts", "lib/moments.ts", "lib/types.ts", "lib/config.ts", "lib/db.ts", "lib/ai-agent.ts"]
 }

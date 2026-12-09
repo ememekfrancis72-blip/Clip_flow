@@ -21,10 +21,13 @@ export const CLIP_LENGTHS: Record<
   { label: string; min: number; max: number; ideal: number }
 > = {
   auto: { label: "Automatic", min: 18, max: 90, ideal: 38 },
+  "10-30": { label: "10–30 seconds", min: 10, max: 30, ideal: 20 },
   "15-30": { label: "15–30 seconds", min: 15, max: 30, ideal: 24 },
   "30-60": { label: "30–60 seconds", min: 30, max: 60, ideal: 42 },
   "60-90": { label: "60–90 seconds", min: 60, max: 90, ideal: 72 },
+  "90-120": { label: "90–120 seconds", min: 90, max: 120, ideal: 105 },
   "90-180": { label: "90–180 seconds", min: 90, max: 180, ideal: 120 },
+  "120-180": { label: "120–180 seconds", min: 120, max: 180, ideal: 150 },
 };
 
 export function lengthRange(id: string) {
@@ -282,9 +285,9 @@ export function heuristicCandidates(
   segments: Segment[],
   duration: number,
   count: number,
-  lengthId: string,
+  range: { min: number; max: number; ideal: number },
 ): ClipCandidate[] {
-  const range = lengthRange(lengthId);
+  // range provided by caller
   const candidates: ClipCandidate[] = [];
   const maxSegments = 24;
 
@@ -325,10 +328,9 @@ async function llmCandidates(
   segments: Segment[],
   duration: number,
   count: number,
-  lengthId: string,
+  range: { min: number; max: number; ideal: number },
   language: string,
 ): Promise<ClipCandidate[]> {
-  const range = lengthRange(lengthId);
   let lines = segments.map(
     (s, i) => `[${i}] ${s.start.toFixed(1)}-${s.end.toFixed(1)} ${s.text.replace(/\s+/g, " ")}`,
   );
@@ -409,11 +411,20 @@ export async function detectMoments(params: {
   duration: number;
   count: number;
   lengthId: string;
+  minClipDuration?: number | null;
+  maxClipDuration?: number | null;
 }): Promise<DetectionResult> {
   const segments = params.transcript.segments.filter(
     (s) => s.end > s.start && s.text.trim().length > 0,
   );
   if (!segments.length) throw new Error("The transcript has no usable spoken segments.");
+
+  const min = params.minClipDuration && params.minClipDuration > 0 ? params.minClipDuration : null;
+  const max = params.maxClipDuration && params.maxClipDuration > 0 ? params.maxClipDuration : null;
+  const range =
+    min !== null || max !== null
+      ? { min: min ?? 15, max: max ?? 90, ideal: Math.round(((min ?? 15) + (max ?? 90)) / 2) }
+      : lengthRange(params.lengthId);
 
   let fallbackReason: string | undefined;
   if (config.openaiKey) {
@@ -422,7 +433,7 @@ export async function detectMoments(params: {
         segments,
         params.duration,
         params.count,
-        params.lengthId,
+        range,
         params.transcript.language,
       );
       return { candidates: selectNonOverlapping(candidates, params.count), engine: "llm" };
@@ -437,7 +448,7 @@ export async function detectMoments(params: {
     segments,
     params.duration,
     params.count,
-    params.lengthId,
+    range,
   );
   return { candidates, engine: "heuristic", fallbackReason };
 }
