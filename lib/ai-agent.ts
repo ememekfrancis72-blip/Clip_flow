@@ -138,7 +138,10 @@ async function analyzeChunk(params: {
   const lines = chunk.segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text.replace(/\s+/g, " ")}`).join("\n");
   if (!lines.trim()) return { candidates: [], tokens: 0 };
 
-  const system = `You are ClipFlow's AI video moment discovery engine. You analyze transcript segments from a video and find moments that match the user's natural-language request. You must interpret meaning and context, not just keywords. Return only valid JSON matching the provided schema. All timestamps are seconds as numbers and must fall within the chunk's time range. Score each dimension 0-100. Do not fabricate moments that are not supported by the transcript.`;
+  const system = `You are ClipFlow's AI video moment discovery engine. You analyze transcript segments from a video and find moments that match the user's natural-language request. You must interpret meaning and context, not just keywords. Return only valid JSON matching the provided schema. All timestamps are seconds as numbers and must fall within the chunk's time range. Score each dimension 0-100. Do not fabricate moments that are not supported by the transcript.
+
+Example JSON output:
+{"candidates":[{"start":12.5,"end":57,"title":"Short specific title","description":"One sentence about what happens.","reason":"Why this matches the request.","promptMatch":90,"engagement":80,"emotional":70,"storytelling":75,"hook":85,"context":80,"visual":60}]}`;
 
   const userMsg = `Video duration: ${duration.toFixed(1)}s. Transcript language: ${language}.
 User request: ${prompt}
@@ -166,19 +169,21 @@ Find moments in this window that match the user's request. For each:
 
 Return at most 6 candidates per window. Only include genuinely relevant moments. If none, return empty array.`;
 
-  const res = await fetch(`${config.openaiBaseUrl}/chat/completions`, {
+  const res = await fetch(`${config.analysisBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${config.openaiKey}`,
+      Authorization: `Bearer ${config.analysisKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: config.openaiModel,
+      model: config.analysisModel,
       temperature: 0.3,
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: "clip_candidates", strict: true, schema: CANDIDATE_SCHEMA },
-      },
+      response_format: config.analysisJsonSchema
+        ? {
+            type: "json_schema",
+            json_schema: { name: "clip_candidates", strict: true, schema: CANDIDATE_SCHEMA },
+          }
+        : { type: "json_object" },
       messages: [
         { role: "system", content: system },
         { role: "user", content: userMsg },
@@ -363,12 +368,14 @@ export async function runAiAnalysis(params: {
 
   progress("ranking_candidates", 95);
 
-  // rough cost estimate: gpt-4o-mini ~ $0.15/1M input, $0.60/1M output; assume 70/30
-  const costEstimate = (totalTokens / 1_000_000) * 0.3;
+  // rough cost estimate from the analysis model's token prices; assume 70/30 input/output
+  const costEstimate =
+    (totalTokens / 1_000_000) *
+    (0.7 * config.analysisInputPrice + 0.3 * config.analysisOutputPrice);
 
   return {
     candidates: final,
-    model: config.openaiModel,
+    model: config.analysisModel,
     tokenUsage: totalTokens,
     costEstimate,
   };

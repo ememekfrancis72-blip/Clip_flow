@@ -51,7 +51,7 @@ export const UNSUPPORTED_SOURCES = {
   youtube:
     "YouTube import is not enabled. ClipFlow does not bypass platform terms or download controls. Upload an authorized copy of your own video instead.",
   gdrive:
-    "Google Drive import needs a Google OAuth client (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) and is not configured in this environment. Download the file from Drive and upload it here.",
+    "Google Drive files are imported through the Cloud storage tab, which uses the Drive API with your connected account. Paste a Drive share link there instead.",
 };
 
 /** Downloads a direct video URL to disk with SSRF, type and size guards. */

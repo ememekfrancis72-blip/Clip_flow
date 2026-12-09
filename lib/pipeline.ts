@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDb, now, uid } from "./db";
 import { planFor } from "./config";
-import { spendCredits } from "./auth";
+import { grantCredits, spendCredits } from "./auth";
 import { getUserSettings } from "./settings";
 import {
   extractAudio,
@@ -280,6 +280,63 @@ export async function renderClipRow(
   return { videoKey, thumbnailKey };
 }
 
+/**
+ * Downloads a connected-cloud source (currently Google Drive) into local
+ * storage, verifies it with FFprobe, then hands the same project to the normal
+ * clipping pipeline. The browser can close while this runs.
+ */
+export async function processImportJob(jobId: string) {
+  const db = getDb();
+  const job = db.prepare("SELECT * FROM processing_jobs WHERE id = ?").get(jobId) as
+    | { id: string; project_id: string | null; user_id: string }
+    | undefined;
+  if (!job?.project_id) throw new Error("Import job is missing its project.");
+  const project = getProject(job.project_id);
+  if (!project) throw new Error("Project not found.");
+  if (!project.original_video_key) throw new Error("This import has no storage key.");
+  if (project.platform !== "google-drive" || !project.source_video_id) {
+    throw new Error("This import source is not supported by the import job.");
+  }
+
+  const target = resolveKey(project.original_video_key);
+  ensureParent(target);
+
+  const stage = (name: string) => {
+    jobUpdate(jobId, { stage: name });
+  };
+
+  try {
+    stage("importing");
+    const { downloadDriveFile } = await import("./google-drive");
+    const { bytes } = await downloadDriveFile(project.user_id, project.source_video_id, target);
+
+    stage("verifying_file");
+    const info = await probe(target);
+    if (!info.duration || info.duration <= 0) throw new Error("The imported file is not a readable video.");
+
+    projectUpdate(project.id, {
+      file_size: bytes,
+      duration: info.duration,
+      width: info.width,
+      height: info.height,
+      status: "queued",
+      import_note: null,
+      error_message: null,
+    });
+  } catch (error) {
+    try {
+      fs.rmSync(target, { force: true });
+    } catch {
+      /* ignore */
+    }
+    cleanupWork(project.id);
+    throw error;
+  }
+
+  // The media is now a normal local source, so the standard pipeline runs.
+  return processProjectJob(jobId);
+}
+
 export async function processProjectJob(jobId: string) {
   const db = getDb();
   const job = db.prepare("SELECT * FROM processing_jobs WHERE id = ?").get(jobId) as
@@ -537,6 +594,26 @@ export async function processProjectJob(jobId: string) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Processing failed.";
     cleanupWork(project.id);
+    // A charged job that made no clip did none of the paid work: give the
+    // credits back (for example when the speech-to-text key is rejected).
+    const charged = (db.prepare("SELECT charged FROM projects WHERE id = ?").get(project.id) as
+      | { charged: number }
+      | undefined)?.charged ?? 0;
+    if (charged) {
+      const made = db
+        .prepare("SELECT COUNT(*) AS n FROM clips WHERE project_id = ? AND status != 'failed'")
+        .get(project.id) as { n: number };
+      if (!made.n) {
+        const rangeDuration =
+          project.analysis_start != null && project.analysis_end != null
+            ? project.analysis_end - project.analysis_start
+            : (project.duration ?? 0);
+        const minutes = Math.max(1, Math.ceil(rangeDuration / 60));
+        grantCredits(project.user_id, minutes, `Refund: “${project.title}” failed`);
+        project.charged = 0;
+        projectUpdate(project.id, { charged: 0 });
+      }
+    }
     projectUpdate(project.id, { status: "failed", error_message: message });
     jobUpdate(jobId, { status: "failed", error_message: message, stage: "failed" });
     throw error;

@@ -32,7 +32,11 @@ export async function POST(req: Request) {
   const rawUrl = String(body.url ?? "").trim();
 
   if (sourceType === "youtube") return fail(UNSUPPORTED_SOURCES.youtube, 400);
-  if (sourceType === "gdrive") return fail(UNSUPPORTED_SOURCES.gdrive, 400);
+  if (sourceType === "gdrive") {
+    return fail("Use /api/import/link or /api/import/google/import for Google Drive files.", 400, {
+      code: "use_import_endpoint",
+    });
+  }
   if (sourceType !== "url") return fail("Use the upload endpoint for file uploads.", 400);
 
   let parsed: URL;

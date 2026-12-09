@@ -1,28 +1,53 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 export function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
 export function Logo({ compact = false }: { compact?: boolean }) {
+  // Unique per instance: two logos on one page must not share gradient ids.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const markId = `cf-mark-${uid}`;
+  const playId = `cf-play-${uid}`;
   return (
-    <span className="inline-flex items-center gap-2.5">
-      <span
-        className="relative grid h-9 w-9 place-items-center rounded-[11px] text-white"
-        style={{
-          background: "linear-gradient(135deg,#7c3aed,#4f46e5 55%,#0891b2)",
-          boxShadow: "0 10px 26px -12px rgba(124,58,237,.9)",
-        }}
-        aria-hidden
-      >
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
-          <path d="M8.2 5.4v13.2L19 12 8.2 5.4Z" fill="white" />
-          <path d="M4.2 8.5v7" stroke="white" strokeWidth="2" strokeLinecap="round" opacity=".7" />
-        </svg>
-      </span>
+    <span
+      className="inline-flex items-center gap-[0.32rem]"
+      role="img"
+      aria-label="ClipFlow"
+    >
+      {/* Brand mark: thick purple C with a near-black play triangle. The C is the C of ClipFlow. */}
+      <svg width="33" height="33" viewBox="0 0 32 32" fill="none" aria-hidden className="shrink-0">
+        <defs>
+          <linearGradient id={markId} x1="26" y1="5" x2="7" y2="27" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#C77DFF" />
+            <stop offset="0.55" stopColor="#8A1BFF" />
+            <stop offset="1" stopColor="#5E0FD6" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M25.2 7.4C22.4 4.6 19.2 3.9 16 3.9C9.4 3.9 4.1 8.8 4.1 16C4.1 23.2 9.4 28.1 16 28.1C19.2 28.1 22.4 27.4 25.2 24.6"
+          stroke={`url(#${markId})`}
+          strokeWidth="6.8"
+          strokeLinecap="round"
+        />
+        <linearGradient id={playId} x1="12" y1="9" x2="21" y2="23" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#2A1046" />
+          <stop offset="1" stopColor="#08070D" />
+        </linearGradient>
+        <path
+          d="M12.3 10 22.4 16 12.3 22Z"
+          fill={`url(#${playId})`}
+          stroke={`url(#${playId})`}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
       {!compact && (
-        <span className="text-[1.05rem] font-bold tracking-tight text-mist">
-          Clip<span className="grad-text">Flow</span>
+        <span
+          aria-hidden
+          className="text-[1.3rem] font-bold leading-none tracking-tight text-mist"
+        >
+          lip<span className="logo-flow">Flow</span>
         </span>
       )}
     </span>

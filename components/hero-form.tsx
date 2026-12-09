@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight, Link2, Upload } from "lucide-react";
+import { cleanPastedUrl, detectSource } from "@/lib/providers/registry";
 
 export function HeroForm() {
   const router = useRouter();
@@ -11,32 +12,18 @@ export function HeroForm() {
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const value = url.trim();
+    const value = cleanPastedUrl(url);
     if (!value) {
       router.push("/dashboard/create");
       return;
     }
-    let host = "";
-    try {
-      host = new URL(value).hostname;
-    } catch {
-      setNotice("Paste a complete link, for example https://example.com/video.mp4");
-      return;
-    }
-    if (/youtube\.com|youtu\.be/i.test(host)) {
-      setNotice(
-        "YouTube links are not supported: ClipFlow will not bypass platform access controls. Upload your own copy of the video instead.",
-      );
-      return;
-    }
-    if (/drive\.google\.com|docs\.google\.com/i.test(host)) {
-      setNotice(
-        "Google Drive import needs an OAuth connection, which is not configured in this build. Download the file and upload it instead.",
-      );
+    const detected = detectSource(value);
+    if (!detected.ok) {
+      setNotice(detected.error);
       return;
     }
     setNotice(null);
-    router.push(`/dashboard/create?url=${encodeURIComponent(value)}`);
+    router.push(`/dashboard/create?tab=link&url=${encodeURIComponent(value)}`);
   }
 
   return (
@@ -50,8 +37,22 @@ export function HeroForm() {
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
+            onPaste={(e) => {
+              const text = e.clipboardData?.getData("text");
+              if (text) {
+                e.preventDefault();
+                setUrl(cleanPastedUrl(text));
+                setNotice(null);
+              }
+            }}
+            type="text"
+            inputMode="url"
+            enterKeyHint="go"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="Paste your video link here..."
-            className="w-full bg-transparent text-sm text-mist outline-none placeholder:text-muted/70"
+            className="w-full bg-transparent text-base text-mist outline-none placeholder:text-muted/70 sm:text-sm"
             aria-label="Video URL"
           />
         </div>
@@ -76,7 +77,7 @@ export function HeroForm() {
         <span className="hidden sm:inline" aria-hidden>
           ·
         </span>
-        <span>MP4, MOV, WebM · up to 500 MB · direct video links</span>
+        <span>MP4, MOV, WebM · up to 500 MB · platform links and direct video links</span>
       </div>
     </div>
   );

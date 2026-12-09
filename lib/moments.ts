@@ -356,14 +356,14 @@ Rules:
 - score: 1-100 estimated engagement potential (not a virality guarantee).
 Respond with ONLY valid JSON in this shape: ${clipSchemaHint}`;
 
-  const res = await fetch(`${config.openaiBaseUrl}/chat/completions`, {
+  const res = await fetch(`${config.analysisBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${config.openaiKey}`,
+      Authorization: `Bearer ${config.analysisKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: config.openaiModel,
+      model: config.analysisModel,
       temperature: 0.4,
       response_format: { type: "json_object" },
       messages: [
@@ -427,7 +427,7 @@ export async function detectMoments(params: {
       : lengthRange(params.lengthId);
 
   let fallbackReason: string | undefined;
-  if (config.openaiKey) {
+  if (config.analysisKey) {
     try {
       const candidates = await llmCandidates(
         segments,
@@ -441,7 +441,7 @@ export async function detectMoments(params: {
       fallbackReason = error instanceof Error ? error.message : "AI moment detection failed.";
     }
   } else {
-    fallbackReason = "No OPENAI_API_KEY configured, so heuristic transcript scoring was used.";
+    fallbackReason = "No AI model key configured (DEEPSEEK_API_KEY or OPENAI_API_KEY), so heuristic transcript scoring was used.";
   }
 
   const candidates = heuristicCandidates(

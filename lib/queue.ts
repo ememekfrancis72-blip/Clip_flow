@@ -48,7 +48,7 @@ function quarantineExhaustedJobs() {
 }
 
 export function enqueueJob(params: {
-  type: "process" | "render_clip" | "ai_analyze";
+  type: "process" | "render_clip" | "ai_analyze" | "import";
   userId: string;
   projectId?: string | null;
   clipId?: string | null;
@@ -103,6 +103,10 @@ function claimNextJob(): JobRow | null {
 }
 
 async function runJob(job: JobRow) {
+  if (job.type === "import") {
+    const { processImportJob } = await import("./pipeline");
+    return processImportJob(job.id);
+  }
   if (job.type === "render_clip") return processRenderJob(job.id);
   if (job.type === "ai_analyze") {
     const { processAiAnalysisJob } = await import("./pipeline");

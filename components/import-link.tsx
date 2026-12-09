@@ -1,97 +1,144 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Gamepad2,
+  ClipboardPaste,
   Info,
   Link2,
   Loader2,
-  Twitch,
   Upload,
-  Youtube,
 } from "lucide-react";
 import { cx } from "./ui";
 import { useToast } from "./toast";
 import {
-  KIND_LABEL,
-  PLATFORM_LABEL,
-  looksLikeDirectVideo,
-  parseSourceUrl,
-  type Platform,
-} from "@/lib/providers/parse";
+  cleanPastedUrl,
+  detectSource,
+  PLATFORMS,
+  type DetectedSource,
+} from "@/lib/providers/registry";
 
-const PLATFORM_ICON: Record<Platform, typeof Youtube> = {
-  youtube: Youtube,
-  twitch: Twitch,
-  kick: Gamepad2,
+const STATUS_TONE: Record<DetectedSource["status"], string> = {
+  integrated: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200",
+  connect: "border-violet/40 bg-violet/10 text-violet-soft",
+  metadata: "border-amber-400/25 bg-amber-400/10 text-amber-100",
+  planned: "border-line/70 bg-panel-2/40 text-muted",
+  unsupported: "border-red-400/25 bg-red-400/10 text-red-200",
 };
 
-const PLATFORM_TONE: Record<Platform, string> = {
-  youtube: "border-red-400/30 bg-red-400/10 text-red-200",
-  twitch: "border-violet/40 bg-violet/10 text-violet-soft",
-  kick: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200",
+const KIND_LABEL: Record<DetectedSource["kind"], string> = {
+  video: "Video",
+  short: "Short",
+  live: "Live stream",
+  clip: "Clip",
+  vod: "Past broadcast",
+  channel: "Channel page",
+  file: "File",
+  post: "Post",
+  recording: "Recording",
 };
 
-export function ImportLink({ compact = false }: { compact?: boolean }) {
+/** The short strip under the field. Cloud storage is its own tab. */
+const LINK_SOURCES = PLATFORMS.filter((platform) => platform.group === "social" || platform.id === "direct");
+
+export function ImportLink({
+  compact = false,
+  getOptions,
+  initialUrl,
+}: {
+  compact?: boolean;
+  getOptions?: () => Record<string, unknown>;
+  initialUrl?: string;
+}) {
   const router = useRouter();
   const toast = useToast();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(() => cleanPastedUrl(initialUrl ?? ""));
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const submitting = useRef(false);
 
-  const detection = useMemo(() => {
-    const value = url.trim();
-    if (!value) return null;
-    if (looksLikeDirectVideo(value)) return { direct: true as const };
-    const parsed = parseSourceUrl(value);
-    return parsed.ok ? { direct: false as const, link: parsed.link } : { direct: false as const, error: parsed.error };
-  }, [url]);
+  const detection = useMemo(() => (cleanPastedUrl(url) ? detectSource(url) : null), [url]);
+  const source = detection?.ok ? detection.source : null;
+  const invalid = detection && !detection.ok ? detection.error : null;
 
-  const detected = detection && !detection.direct && "link" in detection ? detection.link : null;
-  const invalid = detection && !detection.direct && "error" in detection ? detection.error : null;
-  const direct = detection?.direct === true;
-  const Icon = detected ? PLATFORM_ICON[detected.platform] : Link2;
+  function applyPastedText(raw: string) {
+    const cleaned = cleanPastedUrl(raw);
+    setUrl(cleaned);
+    setError(null);
+    setHint(null);
+    return cleaned;
+  }
+
+  async function pasteFromClipboard() {
+    setError(null);
+    setHint(null);
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      setHint("This browser does not let the page read the clipboard. Long-press the field and choose Paste.");
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setHint("The clipboard is empty. Copy the video link first, then press Paste.");
+        return;
+      }
+      applyPastedText(text);
+    } catch {
+      setHint("Clipboard permission was denied. Long-press the field and choose Paste.");
+    }
+  }
 
   async function submit(event?: React.FormEvent) {
     event?.preventDefault();
-    const value = url.trim();
-    if (!value || busy) return;
-    if (direct) {
-      setError("That is a direct video file link. Open the upload tab and paste it in the direct URL field.");
+    if (submitting.current) return;
+    const value = cleanPastedUrl(url);
+    if (!value) {
+      setError("Paste a video link first.");
       return;
     }
-    if (invalid) {
-      setError(invalid);
+    const check = detectSource(value);
+    if (!check.ok) {
+      setError(check.error);
       return;
     }
+
+    submitting.current = true;
     setBusy(true);
     setError(null);
-    setPhase("Validating the link with the platform…");
+    setPhase("Checking the link…");
     try {
       const res = await fetch("/api/import/link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: value }),
+        body: JSON.stringify({ url: value, ...(getOptions ? getOptions() : {}) }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
+        code?: string;
+        connectUrl?: string;
         project?: { id: string; status: string };
         message?: string;
       };
       if (!res.ok || !data.project) {
+        if (data.code === "not_connected" && data.connectUrl) {
+          setError(`${data.error} Use the Connect Google Drive button to allow it.`);
+          setBusy(false);
+          setPhase("");
+          return;
+        }
         throw new Error(data.error || "That link could not be imported.");
       }
-      setPhase("Link accepted — opening the project…");
+      setPhase("Import accepted — opening the project…");
       toast.push({
-        title: data.project.status === "queued" ? "Import started" : "Link recognised",
+        title: "Import started",
         description: data.message?.slice(0, 160),
-        tone: data.project.status === "queued" ? "success" : "info",
+        tone: "success",
       });
       router.push(`/dashboard/projects/${data.project.id}`);
       router.refresh();
@@ -99,6 +146,8 @@ export function ImportLink({ compact = false }: { compact?: boolean }) {
       setError(err instanceof Error ? err.message : "That link could not be imported.");
       setBusy(false);
       setPhase("");
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -109,33 +158,12 @@ export function ImportLink({ compact = false }: { compact?: boolean }) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className={cx("font-semibold text-mist", compact ? "text-base" : "text-lg")}>
-              Import video from link
+              Import from link
             </h2>
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted sm:text-sm">
-              Paste a YouTube, Twitch or Kick link. ClipFlow checks it with the platform&apos;s own
-              API, then runs the same transcription, moment detection and rendering pipeline as an
-              upload.
+              Paste a video link. ClipFlow detects the platform, checks it with the platform&apos;s own
+              API, and only starts clipping when an authorised video file is available.
             </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["youtube", "twitch", "kick"] as Platform[]).map((platform) => {
-              const PlatformIcon = PLATFORM_ICON[platform];
-              return (
-                <span
-                  key={platform}
-                  className={cx(
-                    "inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[0.62rem] font-semibold",
-                    platform === "youtube"
-                      ? "border-line/70 text-muted"
-                      : platform === "twitch"
-                        ? "border-violet/30 text-violet-soft"
-                        : "border-emerald-400/25 text-emerald-200/80",
-                  )}
-                >
-                  <PlatformIcon size={11} /> {PLATFORM_LABEL[platform]}
-                </span>
-              );
-            })}
           </div>
         </div>
 
@@ -146,78 +174,105 @@ export function ImportLink({ compact = false }: { compact?: boolean }) {
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="relative flex-1">
               <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">
-                <Icon size={16} />
+                {source && source.status === "integrated" ? <CheckCircle2 size={16} /> : <Link2 size={16} />}
               </span>
               <input
                 id="import-url"
-                type="url"
+                type="text"
                 inputMode="url"
+                enterKeyHint="go"
                 autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
                 spellCheck={false}
-                className="input pl-9"
-                placeholder="Paste a YouTube, Twitch or Kick link..."
+                className="input pl-9 text-base sm:text-sm"
+                placeholder="Paste a video link from YouTube, Twitch, Kick or another supported platform..."
                 value={url}
                 onChange={(event) => {
+                  // Normalise without touching meaningful query parameters.
                   setUrl(event.target.value);
                   setError(null);
+                  setHint(null);
                 }}
-                disabled={busy}
+                onPaste={(event) => {
+                  const text = event.clipboardData?.getData("text");
+                  if (text) {
+                    event.preventDefault();
+                    applyPastedText(text);
+                  }
+                }}
+                onBlur={() => {
+                  if (url.trim()) setUrl(cleanPastedUrl(url));
+                }}
+                readOnly={busy}
                 aria-invalid={Boolean(invalid)}
                 aria-describedby="import-url-hint"
               />
             </div>
-            <button type="submit" className="btn btn-primary sm:w-44" disabled={busy || !url.trim()}>
-              {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
-              {busy ? "Checking…" : "Import video"}
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary sm:w-auto"
+                onClick={pasteFromClipboard}
+                disabled={busy}
+                title="Paste from the clipboard"
+              >
+                <ClipboardPaste size={16} />
+                <span className="sm:hidden md:inline">Paste</span>
+              </button>
+              <button type="submit" className="btn btn-primary sm:w-40" disabled={busy || !url.trim()}>
+                {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
+                {busy ? "Checking…" : "Import video"}
+              </button>
+            </div>
           </div>
 
           <div id="import-url-hint" className="mt-2 min-h-[1.25rem] text-[0.7rem] leading-relaxed">
-            {detected && (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
+            {source && (
+              <span className="flex flex-wrap items-center gap-1.5">
                 <span
                   className={cx(
                     "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-semibold",
-                    PLATFORM_TONE[detected.platform],
+                    STATUS_TONE[source.status],
                   )}
                 >
-                  <Icon size={11} /> {PLATFORM_LABEL[detected.platform]}
+                  {source.label} · {source.statusLabel}
                 </span>
                 <span className="text-muted">
-                  {KIND_LABEL[detected.kind]}
-                  {detected.id ? ` · ${detected.id}` : detected.channel ? ` · ${detected.channel}` : ""}
+                  {KIND_LABEL[source.kind]}
+                  {source.id ? ` · ${source.id}` : source.channel ? ` · ${source.channel}` : ""}
                 </span>
-                {detected.kind === "channel" && (
-                  <span className="inline-flex items-center gap-1 text-amber-200/90">
-                    <AlertTriangle size={11} /> Channel page — open a single video or clip for a
-                    full import
-                  </span>
-                )}
-                {detected.platform === "kick" && (
-                  <span className="text-amber-200/90">
-                    Kick has no authorised media API; you will upload the file after the link is
-                    checked
-                  </span>
-                )}
-                {detected.platform === "twitch" && detected.kind === "clip" && (
-                  <span className="text-muted">Clip imports need a Twitch account connection</span>
-                )}
               </span>
             )}
-            {!detected && direct && (
-              <span className="inline-flex items-center gap-1 text-amber-200/90">
-                <AlertTriangle size={11} /> Direct video file link — use the upload tab&apos;s direct
-                URL field
-              </span>
-            )}
-            {!detected && invalid && !direct && <span className="text-red-300">{invalid}</span>}
+            {!source && invalid && <span className="text-red-300">{invalid}</span>}
             {!detection && (
               <span className="text-muted">
-                Supported: youtube.com/watch, youtu.be, Shorts, live · twitch.tv channel, VOD or clip
-                · kick.com channel, video or clip
+                YouTube, Twitch, Kick, Vimeo, TikTok, Instagram, Facebook, X, Dailymotion, Loom,
+                Streamable, Wistia, Vidyard, Google Drive, or a direct .mp4 link.
               </span>
             )}
           </div>
+
+          {source?.note && (
+            <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-line/60 bg-panel-2/40 p-2.5 text-[0.7rem] leading-relaxed text-muted">
+              <Info size={13} className="mt-0.5 shrink-0" /> {source.note}
+            </p>
+          )}
+
+          {source?.platform === "google-drive" && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[0.7rem]">
+              <span className="text-muted">Drive files download with your Google account, not a public link.</span>
+              <Link href="/dashboard/create?tab=cloud" className="font-semibold text-violet-soft">
+                Connect Google Drive
+              </Link>
+            </div>
+          )}
+
+          {hint && (
+            <p className="mt-2 text-[0.7rem] text-amber-200/90" role="status">
+              {hint}
+            </p>
+          )}
 
           {busy && phase && (
             <p className="mt-1 flex items-center gap-1.5 text-[0.7rem] text-violet-soft">
@@ -244,37 +299,33 @@ export function ImportLink({ compact = false }: { compact?: boolean }) {
           )}
         </form>
 
-        {!compact && (
-          <ul className="mt-4 grid gap-2 text-[0.68rem] leading-relaxed text-muted sm:grid-cols-3">
-            <li className="rounded-lg border border-line/60 bg-panel-2/40 p-2.5">
-              <span className="flex items-center gap-1 font-semibold text-mist"><Youtube size={12} /> YouTube</span>
-              Metadata via the official Data API (or oEmbed). The API cannot return the file, so you
-              attach your own copy — no stream ripping.
-            </li>
-            <li className="rounded-lg border border-line/60 bg-panel-2/40 p-2.5">
-              <span className="flex items-center gap-1 font-semibold text-mist"><Twitch size={12} /> Twitch clips</span>
-              Downloaded through Twitch&apos;s official clip-download endpoint after you connect the
-              channel account. VODs only offer manual download.
-            </li>
-            <li className="rounded-lg border border-line/60 bg-panel-2/40 p-2.5">
-              <span className="flex items-center gap-1 font-semibold text-mist"><Gamepad2 size={12} /> Kick</span>
-              Detection and validation only: Kick&apos;s public API has no VOD or clip media
-              endpoints. Download from your Kick dashboard and attach it.
-            </li>
-          </ul>
-        )}
+        <div className="mt-4">
+          <p className="text-[0.62rem] font-semibold tracking-wide text-muted uppercase">Supported sources</p>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {LINK_SOURCES.map((platform) => (
+              <span
+                key={platform.id}
+                title={`${platform.statusLabel} — ${platform.urls[0]}`}
+                className={cx(
+                  "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[0.62rem]",
+                  platform.status === "integrated"
+                    ? "border-emerald-400/25 text-emerald-200/90"
+                    : platform.status === "connect"
+                      ? "border-violet/30 text-violet-soft"
+                      : "border-line/60 text-muted",
+                )}
+              >
+                {platform.label}
+              </span>
+            ))}
+          </div>
+        </div>
 
         <p className="mt-3 flex items-start gap-1.5 text-[0.66rem] leading-relaxed text-muted/80">
           <Info size={12} className="mt-0.5 shrink-0" />
           ClipFlow never bypasses DRM, paywalls, private-video permissions or live-stream access
-          controls. Links are validated server-side; private or unavailable content is reported, not
-          faked.
+          controls. Links are checked on the server; unavailable content is reported, not faked.
         </p>
-        {detected && (
-          <p className="mt-1.5 flex items-center gap-1 text-[0.66rem] text-emerald-300/80">
-            <CheckCircle2 size={12} /> Format recognised
-          </p>
-        )}
       </div>
     </section>
   );

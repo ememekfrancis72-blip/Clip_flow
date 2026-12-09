@@ -6,19 +6,20 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Cloud,
   CloudUpload,
   FileVideo,
   Film,
   Info,
   Link2,
   Loader2,
-  Lock,
   Sparkles,
   Upload,
   X,
 } from "lucide-react";
 import { Badge, ProgressBar, Spinner, cx } from "./ui";
 import { ImportLink } from "./import-link";
+import { CloudStorage } from "./cloud-storage";
 import { formatBytes } from "@/lib/format";
 import { useToast } from "./toast";
 
@@ -29,6 +30,7 @@ type Props = {
   plan: { id: string; maxClips: number; captionPresets: number; maxExportHeight: number };
   maxUploadMb: number;
   initialUrl?: string;
+  drive: { configured: boolean; connected: boolean };
 };
 
 const CLIP_LENGTHS = [
@@ -63,18 +65,21 @@ async function retry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   throw lastError;
 }
 
-export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props) {
+type ImportTab = "link" | "cloud" | "upload";
+
+export function UploadStudio({ providers, plan, maxUploadMb, initialUrl, drive }: Props) {
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const [tab, setTab] = useState<"upload" | "link">(
-    params.get("tab") === "link" || initialUrl ? "link" : "upload",
-  );
+  const [tab, setTab] = useState<ImportTab>(() => {
+    const fromQuery = params.get("tab");
+    if (fromQuery === "cloud" || fromQuery === "link" || fromQuery === "upload") return fromQuery;
+    return initialUrl ? "link" : "upload";
+  });
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [url, setUrl] = useState(initialUrl ?? "");
   const [title, setTitle] = useState("");
   const [clipLength, setClipLength] = useState("30-60");
   const [clipCount, setClipCount] = useState(Math.min(5, plan.maxClips));
@@ -260,55 +265,6 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
     }
   }
 
-  async function startLink() {
-    const value = url.trim();
-    if (!value) {
-      setError("Paste a direct video URL first.");
-      return;
-    }
-    let host = "";
-    try {
-      host = new URL(value).hostname;
-    } catch {
-      setError("That is not a valid URL. Include https://…");
-      return;
-    }
-    if (/youtube\.com|youtu\.be/i.test(host)) {
-      setError(
-        "YouTube, Twitch and Kick links go through the Import video from link box above, which checks them with the platform's API and explains what can be retrieved.",
-      );
-      return;
-    }
-    if (/drive\.google\.com|docs\.google\.com/i.test(host)) {
-      setError(
-        "Google Drive import needs an OAuth connection that is not configured. Download the file from Drive and upload it here.",
-      );
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setPhase("Queueing import…");
-    setProgress(15);
-    try {
-      const res = await fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceType: "url", url: value, ...optionsPayload() }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; projectId?: string; project?: { id: string } };
-      if (!res.ok) throw new Error(data.error || "Could not import that URL.");
-      const id = data.projectId ?? data.project?.id;
-      if (!id) throw new Error("The server did not return a project.");
-      setProgress(100);
-      router.push(`/dashboard/projects/${id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Import failed.");
-      setBusy(false);
-      setPhase("");
-      setProgress(0);
-    }
-  }
-
   return (
     <div className="mx-auto max-w-4xl">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -325,20 +281,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
         </Badge>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-1 rounded-xl border border-line bg-panel p-1 sm:max-w-md">
-        <button
-          type="button"
-          onClick={() => {
-            setTab("upload");
-            setNotice(null);
-          }}
-          className={cx(
-            "flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition",
-            tab === "upload" ? "bg-panel-2 text-mist shadow" : "text-muted hover:text-mist",
-          )}
-        >
-          <Upload size={15} /> Upload file
-        </button>
+      <div className="mt-6 grid grid-cols-3 gap-1 rounded-xl border border-line bg-panel p-1 sm:max-w-xl">
         <button
           type="button"
           onClick={() => {
@@ -346,11 +289,37 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
             setNotice(null);
           }}
           className={cx(
-            "flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition",
+            "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-xs font-semibold transition sm:gap-2 sm:text-sm",
             tab === "link" ? "bg-panel-2 text-mist shadow" : "text-muted hover:text-mist",
           )}
         >
-          <Link2 size={15} /> Video URL
+          <Link2 size={15} /> Import from link
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab("cloud");
+            setNotice(null);
+          }}
+          className={cx(
+            "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-xs font-semibold transition sm:gap-2 sm:text-sm",
+            tab === "cloud" ? "bg-panel-2 text-mist shadow" : "text-muted hover:text-mist",
+          )}
+        >
+          <Cloud size={15} /> Cloud storage
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab("upload");
+            setNotice(null);
+          }}
+          className={cx(
+            "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-xs font-semibold transition sm:gap-2 sm:text-sm",
+            tab === "upload" ? "bg-panel-2 text-mist shadow" : "text-muted hover:text-mist",
+          )}
+        >
+          <Upload size={15} /> Upload video
         </button>
       </div>
 
@@ -438,51 +407,11 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
                 </>
               )}
             </div>
+          ) : tab === "cloud" ? (
+            <CloudStorage drive={drive} getOptions={optionsPayload} />
           ) : (
             <div className="space-y-4">
-              <ImportLink compact />
-              <div className="card p-5">
-              <label className="label" htmlFor="video-url">Direct video URL</label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="video-url"
-                  className="input"
-                  placeholder="https://example.com/my-video.mp4"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  disabled={busy}
-                />
-              </div>
-              <p className="helper mt-2">
-                The link must point directly at an MP4, MOV or WebM file that you own or are
-                authorized to process. HTML page links and platform watch pages are rejected.
-              </p>
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                {[
-                  { id: "youtube", label: "YouTube link", hint: "Use the import box above" },
-                  { id: "gdrive", label: "Google Drive file", hint: "Needs OAuth setup" },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      setNotice(
-                        item.id === "youtube"
-                          ? "Paste YouTube, Twitch or Kick links in the import box above: it verifies them with the platform's API. YouTube never returns the video file, so you will attach your own copy."
-                          : "Google Drive import requires a Google OAuth client, which is not configured for this deployment. Download the file and upload it here.",
-                      )
-                    }
-                    className="flex items-center justify-between rounded-xl border border-line/70 bg-panel-2/40 px-3 py-2.5 text-left"
-                  >
-                    <span>
-                      <span className="block text-xs font-semibold text-muted">{item.label}</span>
-                      <span className="block text-[0.66rem] text-muted/70">{item.hint}</span>
-                    </span>
-                    <Lock size={14} className="text-muted/60" />
-                  </button>
-                ))}
-              </div>
-              </div>
+              <ImportLink getOptions={optionsPayload} initialUrl={initialUrl} />
             </div>
           )}
 
@@ -717,6 +646,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
         )}
       </div>
 
+      {tab === "upload" && (
       <div className="mt-5 card p-4 animate-fade-up">
         {busy && (
           <div className="mb-3">
@@ -731,18 +661,19 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl }: Props
         )}
         <button
           type="button"
-          onClick={tab === "upload" ? startUpload : startLink}
-          disabled={busy || (tab === "upload" ? !file : !url.trim())}
+          onClick={startUpload}
+          disabled={busy || !file}
           className="btn btn-primary w-full"
         >
           {busy ? <Spinner /> : <Sparkles size={16} />}
-          {tab === "upload" ? "Upload & generate clips" : "Import & generate clips"}
+          Upload &amp; generate clips
         </button>
         <p className="mt-2 text-center text-[0.68rem] text-muted">
           Processing costs 1 credit per minute of source video, rounded up. Jobs continue
           server-side if you close this tab.
         </p>
       </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { config } from "@/lib/config";
 import { parseProjectOptions, validateVideoFile } from "@/lib/project-options";
+import { transcriptionPreflight } from "@/lib/transcribe";
 import { ensureParent, keys, resolveKey, workPath } from "@/lib/storage";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import type { PlanId } from "@/lib/config";
@@ -29,6 +30,11 @@ export async function POST(req: Request) {
   if (!Number.isInteger(size) || size <= 0) return fail("Invalid file size.");
 
   const options = parseProjectOptions(body, user.plan as PlanId, fileName.replace(/\.[^.]+$/, ""));
+
+  // Stop before a large upload when the transcript step cannot work.
+  const transcriptionIssue = await transcriptionPreflight(Boolean(options.transcript));
+  if (transcriptionIssue) return fail(transcriptionIssue, 400);
+
   const id = uid();
   const ext = (fileName.toLowerCase().match(/\.(mp4|mov|webm)$/)?.[0] ?? ".mp4") as string;
   const sourceKey = keys.source(user.id, id, ext);

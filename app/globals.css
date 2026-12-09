@@ -220,6 +220,12 @@
   .grad-text {
     color: var(--mist);
   }
+  .logo-flow {
+    color: #8a1bff;
+  }
+  [data-theme="dark"] .logo-flow {
+    color: #a855f7;
+  }
   .eyebrow {
     font-size: 0.7rem; font-weight: 500; letter-spacing: 0.12em;
     text-transform: uppercase; color: var(--muted);

@@ -9,6 +9,29 @@ const num = (v: string | undefined, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
+const openaiKey = process.env.OPENAI_API_KEY || "";
+const openaiBaseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+const openaiModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
+
+// DeepSeek is OpenAI-compatible. When DEEPSEEK_API_KEY is set it becomes the
+// default model for transcript moment detection and clip analysis.
+const deepseekKey = (process.env.DEEPSEEK_API_KEY || "").trim();
+const deepseekBaseUrl = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/$/, "");
+const deepseekModel = process.env.DEEPSEEK_MODEL || "deepseek-flash";
+
+// Token prices in USD per 1M tokens, used for the rough cost estimate shown
+// after an analysis. Peak DeepSeek rates; OpenAI gpt-4o-mini rates.
+function analysisPrices() {
+  if (deepseekKey) {
+    return /pro/i.test(deepseekModel)
+      ? { input: 1.32, output: 3.96 }
+      : { input: 0.3, output: 1.2 };
+  }
+  return { input: 0.15, output: 0.6 };
+}
+
+const prices = analysisPrices();
+
 export const config = {
   appName: APP_NAME,
   appUrl: process.env.APP_URL || "http://localhost:3002",
@@ -17,9 +40,23 @@ export const config = {
   workerMode: (process.env.WORKER_MODE === "external" ? "external" : "inline") as
     | "inline"
     | "external",
-  openaiKey: process.env.OPENAI_API_KEY || "",
-  openaiBaseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
-  openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
+  openaiKey,
+  openaiBaseUrl,
+  openaiModel,
+  deepseekKey,
+  deepseekBaseUrl,
+  deepseekModel,
+  // LLM used for transcript moment detection and AI clip analysis.
+  // DeepSeek wins when its key is present; otherwise OpenAI.
+  analysisKey: deepseekKey || openaiKey,
+  analysisBaseUrl: deepseekKey ? deepseekBaseUrl : openaiBaseUrl,
+  analysisModel: deepseekKey ? deepseekModel : openaiModel,
+  analysisProvider: deepseekKey ? "deepseek" : openaiKey ? "openai" : "none",
+  // DeepSeek supports JSON output ({type:"json_object"}) but not OpenAI's
+  // strict json_schema response format.
+  analysisJsonSchema: !deepseekKey,
+  analysisInputPrice: prices.input,
+  analysisOutputPrice: prices.output,
   // Transcription provider (defaults to the LLM provider for backward compat).
   // Set TRANSCRIPTION_* to use a separate speech-to-text service (e.g. keep
   // OpenAI Whisper while using DeepSeek for analysis).
@@ -106,12 +143,12 @@ export function providerStatus() {
     : config.whisperCmd
       ? "local-whisper"
       : "manual";
-  const moments = config.openaiKey ? "llm" : "heuristic";
+  const moments = config.analysisKey ? "llm" : "heuristic";
   return {
     transcription,
     moments,
     payments: config.paystackKey ? "paystack" : "unconfigured",
-    mode: config.openaiKey ? "ai" : "heuristic",
+    mode: config.analysisKey ? "ai" : "heuristic",
     workerMode: config.workerMode,
   } as const;
 }

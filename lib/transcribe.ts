@@ -361,6 +361,31 @@ function toSeconds(stamp: string) {
   return Number(cleaned);
 }
 
+/**
+ * Best-effort check that automatic transcription can work, run before a large
+ * upload starts so a bad key does not waste the upload. Returns a message for
+ * the user, or null when processing can go ahead.
+ */
+export async function transcriptionPreflight(hasPastedTranscript: boolean): Promise<string | null> {
+  if (hasPastedTranscript || config.whisperCmd) return null;
+  if (!config.transcriptionKey) {
+    return "Speech-to-text is not set up. Paste a transcript when you create the project, or add an OpenAI key on the server.";
+  }
+  try {
+    const res = await fetch(`${config.transcriptionBaseUrl}/models`, {
+      headers: { Authorization: `Bearer ${config.transcriptionKey}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 401 || res.status === 403) {
+      return "The server's OpenAI key for speech-to-text was rejected. Paste a transcript when you create the project, or add a valid OpenAI key.";
+    }
+  } catch {
+    // Network trouble is not an auth failure: let the upload continue and let
+    // processing report the real error.
+  }
+  return null;
+}
+
 export async function transcribe(
   audioPath: string,
   duration: number,

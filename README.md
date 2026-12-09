@@ -49,7 +49,7 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 | --- | --- |
 | Auth | Email + password, scrypt hashes, http-only signed session cookies, password reset tokens, per-user isolation |
 | Uploads | MP4/MOV/WebM, size + MIME validation, 6 MB resumable chunks, progress, ffprobe metadata, cover thumbnail |
-| Sources | File upload, direct `http(s)` video URLs (SSRF guarded), and YouTube / Twitch / Kick link import with platform detection, official-API metadata and explicit limitation states |
+| Sources | Three import tabs (link / cloud storage / upload), a 20-platform detection registry, Google Drive import with the official API, direct `http(s)` video URLs (SSRF guarded), and honest per-source availability states |
 | Transcription | OpenAI verbose transcription with word timestamps (chunked for long audio), local Whisper CLI adapter, or manual SRT/VTT/plain text |
 | Moment detection | LLM JSON ranking when `OPENAI_API_KEY` is set; otherwise deterministic transcript scoring (hooks, questions, numbers, emotion, story, resolution). Timestamps validated/clamped |
 | Rendering | FFmpeg H.264 + AAC, 720p/1080p, 9:16 / 16:9 / 1:1 / 4:5, crop-fill or blurred-fit, loudnorm, volume, logo watermark, burned-in ASS captions |
@@ -63,7 +63,7 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 Smart face tracking and auto-reframing are implemented in the Python worker
 (`scripts/face_track.py`, see `requirements-face.txt`); without the model/venv the editor falls back
 to a centre crop with a clear status. Deliberately **not** implemented (and labelled in-app): speaker
-diarization, b-roll insertion, noise reduction, email delivery, Google Drive import, self-serve
+diarization, b-roll insertion, noise reduction, email delivery, Dropbox/OneDrive/Box/Frame.io import, self-serve
 billing portal, automatic YouTube/Kick media retrieval and Twitch VOD download (no authorised API
 exists for those).
 
@@ -74,6 +74,9 @@ adapter under `lib/providers/`:
 
 | Platform | Metadata | Media retrieval |
 | --- | --- | --- |
+| Google Drive (file / open / uc links, connected account) | Drive API v3 with `drive.readonly` | Full import: metadata, `capabilities.canDownload` check, size check, then an authorised server-side download in a background job. Needs `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` and the `<APP_URL>/api/import/google/callback` redirect URI. |
+| Direct video file URL (`mp4`, `mov`, `webm`, `m4v`, `mkv`) | None | Fetched server-side with DNS/IP, redirect, content-type and size guards, then FFprobe inspects the file. |
+| Vimeo, TikTok, Instagram, Facebook, X, Dailymotion, Loom, Streamable, Wistia, Vidyard, Zoom, Box, Frame.io, Google Photos, podcast RSS | — | Detected and labelled honestly, but no authorised media retrieval is implemented yet. The UI shows "detection only", "planned" or "unsupported" and asks for the original file. |
 | YouTube (watch, youtu.be, Shorts, live) | Data API with `YOUTUBE_API_KEY`; public oEmbed without it | None: official APIs never return the file. The project waits at `awaiting_authorized_media` for an attached copy. |
 | Twitch clips | Helix (`TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`) | Official `GET /helix/clips/downloads` after the channel owner/editor connects via OAuth (`channel:manage:clips` / `editor:manage:clips`). Downloaded by the worker and processed normally. |
 | Twitch VODs / channels / live | Helix | Not available: no official VOD download endpoint; live streams are never recorded. |
@@ -94,6 +97,9 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 | `SIGNING_SECRET` | falls back to `SESSION_SECRET` | Media URL signing |
 | `OPENAI_API_KEY` | — | Transcription + LLM moment detection |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Moment-ranking model |
+| `DEEPSEEK_API_KEY` | — | If set, DeepSeek runs moment detection and clip analysis |
+| `DEEPSEEK_MODEL` | `deepseek-flash` | DeepSeek model |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | DeepSeek API base URL |
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Transcription model |
 | `WHISPER_CMD` | — | Local Whisper command using `{audio}` and `{output}` placeholders |
 | `WORKER_MODE` | `inline` | `inline` or `external` |
