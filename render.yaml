@@ -1,0 +1,86 @@
+# Render Blueprint for ClipFlow.
+#
+# One click: Render creates the web service, a 10 GB disk and the secrets,
+# then asks you for one value (APP_URL, the public address Render gives you).
+#
+# This app needs a long-running Node process with FFmpeg and a writable disk.
+# It cannot run as a static site or on serverless functions.
+#
+# The disk means the service cannot use the free plan. Pick Starter or above.
+#
+# After the first deploy, set APP_URL to the service URL, for example
+# https://clipflow.onrender.com, and deploy again.
+
+services:
+  - type: web
+    name: clipflow
+    runtime: node
+    plan: starter
+    branch: main
+    # devDependencies are needed for the build (Tailwind, TypeScript, ESLint).
+    buildCommand: npm ci --include=dev && npm run build
+    # package.json uses a fixed port for local work; Render gives PORT instead.
+    startCommand: npx next start -H 0.0.0.0 -p $PORT
+    healthCheckPath: /
+    autoDeployTrigger: commit
+
+    # SQLite database and uploaded/rendered media live here, so they survive
+    # deploys and restarts. Without a disk this data is lost on every deploy.
+    disk:
+      name: clipflow-data
+      mountPath: /var/data
+      sizeGB: 10
+
+    envVars:
+      # node:sqlite needs a current Node. The app is developed on Node 24.
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+
+      # Public address of the site. Used for billing redirects, password reset
+      # links and the Google/Twitch callback URLs. Fill this in the dashboard.
+      - key: APP_URL
+        sync: false
+
+      # Session cookies and signed media URLs. Render makes both once.
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SIGNING_SECRET
+        generateValue: true
+
+      # One process handles uploads and rendering (see README for external workers).
+      - key: WORKER_MODE
+        value: inline
+
+      # Paths inside the mounted disk.
+      - key: DATABASE_PATH
+        value: /var/data/clipflow.db
+      - key: STORAGE_DIR
+        value: /var/data/storage
+
+      # Limits and free/pro allowances.
+      - key: MAX_UPLOAD_MB
+        value: "500"
+      - key: MAX_DURATION_SECONDS
+        value: "10800"
+      - key: FREE_MONTHLY_CREDITS
+        value: "120"
+      - key: PRO_MONTHLY_CREDITS
+        value: "1200"
+
+# Optional. The site runs without these: it asks for a pasted transcript, uses
+# local moment detection, and reports payments and Google sign-in as not set up.
+# Add any of them in the Render dashboard when you have the keys:
+#
+#   OPENAI_API_KEY, OPENAI_MODEL, OPENAI_TRANSCRIBE_MODEL
+#   TRANSCRIPTION_API_KEY, TRANSCRIPTION_BASE_URL, TRANSCRIPTION_MODEL
+#   PAYSTACK_SECRET_KEY, PAYSTACK_CURRENCY, PAYSTACK_PLAN_AMOUNT_NGN
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+#   YOUTUBE_API_KEY, TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET
+#   WEGLOT_API_KEY, NEXT_PUBLIC_APP_NAME
+#
+# For a second process that only renders, set WORKER_MODE=external and
+# WORKER_SECRET on both services, and run `npm run worker` as a Render worker.
