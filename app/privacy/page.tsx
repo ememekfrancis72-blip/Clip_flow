@@ -7,7 +7,7 @@ export const metadata = { title: "Privacy Policy — ClipFlow" };
 export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <Link href="/" className="mb-8 inline-flex items-center gap-2 text-xs font-medium text-muted hover:text-mist">
+      <Link href="/" className="mb-8 flex w-fit items-center gap-2 text-xs font-medium text-muted hover:text-mist">
         <ArrowLeft size={14} /> Back to home
       </Link>
       <Logo />

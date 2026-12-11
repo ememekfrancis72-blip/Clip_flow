@@ -13,6 +13,9 @@ bin
 *.log
 tsconfig.tsbuildinfo
 next-env.d.ts
+# Local working notes and screenshots (not part of the app)
+shots/
+MIGRATION_AUDIT.md
 /freebuff-sites-build/
 /.open-next/
 /.wrangler/
