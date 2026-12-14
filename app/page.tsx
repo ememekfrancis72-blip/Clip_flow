@@ -62,11 +62,11 @@ export default async function LandingPage() {
           <div className="mx-auto max-w-3xl text-center">
             <Badge tone="violet">AI video repurposing</Badge>
             <h1 className="mt-6 text-4xl font-semibold tracking-tight sm:text-6xl">
-              Turn long videos into short clips.
+              Turn long videos into moments worth sharing.
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-base text-muted sm:text-lg">
-              AI finds your best moments, renders captioned vertical clips, and prepares them for
-              every platform.
+              AI finds your best moments, reframes them for every platform, and renders captioned
+              clips ready to post.
             </p>
             <div className="mt-8 flex justify-center">
               <HeroForm />

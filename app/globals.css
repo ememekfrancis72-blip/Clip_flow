@@ -1,10 +1,41 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------ */
-/* Theme tokens — light is the default, dark is opt-in                 */
+/* Theme tokens — dark is the default, light is opt-in                 */
 /* ------------------------------------------------------------------ */
 
 :root {
+  color-scheme: dark;
+  --void: #0a0a0b;
+  --navy: #111113;
+  --panel: #16161a;
+  --panel-2: #1c1c21;
+  --line: #26262c;
+  --line-soft: #1f1f24;
+  --line-strong: #3a3a42;
+  --mist: #f4f4f5;
+  --muted: #a1a1aa;
+  --placeholder: #71717a;
+  --violet: #8b5cf6;
+  --violet-soft: #a78bfa;
+  --cyan: #67e8f9;
+  --success: #34d399;
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --field: #111113;
+  --track: #1c1c21;
+  --btn-bg: #f4f4f5;
+  --btn-fg: #0a0a0b;
+  --btn-bg-hover: #e4e4e7;
+  --shadow-soft: rgba(0, 0, 0, 0.4);
+  --shadow-strong: rgba(0, 0, 0, 0.7);
+  --toast-bg: rgba(22, 22, 26, 0.96);
+  --toast-border: #26262c;
+  --spinner-track: rgba(255, 255, 255, 0.18);
+  --spinner-top: #f4f4f5;
+}
+
+[data-theme="light"] {
   color-scheme: light;
   --void: #ffffff;
   --navy: #f7f7f8;
@@ -35,37 +66,6 @@
   --spinner-top: #18181b;
 }
 
-[data-theme="dark"] {
-  color-scheme: dark;
-  --void: #09090b;
-  --navy: #0f0f12;
-  --panel: #141417;
-  --panel-2: #1a1a1e;
-  --line: #26262b;
-  --line-soft: #1f1f23;
-  --line-strong: #3f3f46;
-  --mist: #fafafa;
-  --muted: #a1a1aa;
-  --placeholder: #71717a;
-  --violet: #a78bfa;
-  --violet-soft: #c4b5fd;
-  --cyan: #67e8f9;
-  --success: #4ade80;
-  --danger: #f87171;
-  --warning: #fbbf24;
-  --field: #0f0f12;
-  --track: #1a1a1e;
-  --btn-bg: #fafafa;
-  --btn-fg: #09090b;
-  --btn-bg-hover: #e4e4e7;
-  --shadow-soft: rgba(0, 0, 0, 0.6);
-  --shadow-strong: rgba(2, 6, 18, 0.9);
-  --toast-bg: rgba(13, 21, 38, 0.96);
-  --toast-border: #243453;
-  --spinner-track: rgba(255, 255, 255, 0.2);
-  --spinner-top: #fafafa;
-}
-
 @theme inline {
   --color-void: var(--void);
   --color-navy: var(--navy);
@@ -80,8 +80,7 @@
   --color-cyan: var(--cyan);
   --color-success: var(--success);
   --color-danger: var(--danger);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 @layer base {
@@ -124,11 +123,12 @@
     font-weight: 500;
     line-height: 1.1;
     white-space: nowrap;
-    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
     cursor: pointer;
     border: 1px solid transparent;
   }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
   .btn-primary {
     color: var(--btn-fg);
     background: var(--btn-bg);
@@ -152,8 +152,8 @@
     border: 1px solid var(--line);
     border-radius: 0.75rem;
   }
-  .card-hover { transition: border-color 0.15s ease; }
-  .card-hover:hover { border-color: var(--line-strong); }
+  .card-hover { transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease; }
+  .card-hover:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: 0 12px 30px -18px var(--shadow-soft); }
 
   .input, .textarea, .select {
     width: 100%;
@@ -164,12 +164,13 @@
     font-size: 0.9rem;
     color: var(--mist);
     outline: none;
-    transition: border-color 0.15s ease;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
     min-height: 2.5rem;
   }
   .input::placeholder, .textarea::placeholder { color: var(--placeholder); }
   .input:focus, .textarea:focus, .select:focus {
     border-color: var(--violet);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--violet) 18%, transparent);
   }
   .textarea { min-height: 7rem; resize: vertical; line-height: 1.55; }
   .select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a1a1aa' stroke-width='2'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.8rem center; padding-right: 2.2rem; }
@@ -215,17 +216,12 @@
   .sidebar-link-active {
     background: var(--panel-2);
     color: var(--mist);
+    border-color: var(--line);
   }
 
-  .grad-text {
-    color: var(--mist);
-  }
-  .logo-flow {
-    color: #8a1bff;
-  }
-  [data-theme="dark"] .logo-flow {
-    color: #a855f7;
-  }
+  .grad-text { color: var(--mist); }
+  .logo-flow { color: #8a1bff; }
+  [data-theme="dark"] .logo-flow { color: #a855f7; }
   .eyebrow {
     font-size: 0.7rem; font-weight: 500; letter-spacing: 0.12em;
     text-transform: uppercase; color: var(--muted);
@@ -237,13 +233,18 @@
     border-radius: 0.5rem;
   }
   .scroll-thin { scrollbar-width: thin; }
-
   .progress-bar-track { background: var(--track); }
+
+  .modal-shell { animation: modalIn 0.2s ease both; }
+  .dropdown-shell { animation: dropIn 0.16s ease both; transform-origin: top right; }
+  .section-enter { animation: fadeUp 0.5s ease both; }
 }
 
 @keyframes shimmer { 0% { opacity: 0.5; } 100% { opacity: 1; } }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes modalIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@keyframes dropIn { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
 
 .animate-fade-up { animation: fadeUp 0.4s ease both; }
 .spinner {
@@ -254,24 +255,9 @@
 .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-
 /* ------------------------------------------------------------------ */
 /* Motion system — Living Timeline + website-wide motion                */
 /* ------------------------------------------------------------------ */
-
-.btn { transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.12s ease; }
-.btn:active:not(:disabled) { transform: scale(0.97); }
-
-.card-hover { transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease; }
-.card-hover:hover { border-color: var(--line-strong); transform: translateY(-2px); box-shadow: 0 12px 30px -18px var(--shadow-soft); }
-
-.modal-shell { animation: modalIn 0.2s ease both; }
-@keyframes modalIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
-
-.dropdown-shell { animation: dropIn 0.16s ease both; transform-origin: top right; }
-@keyframes dropIn { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
-
-.section-enter { animation: fadeUp 0.5s ease both; }
 
 .timeline-track { position: relative; overflow: hidden; }
 .timeline-scan { position: absolute; top: 0; bottom: 0; width: 2px; background: linear-gradient(180deg, transparent, var(--violet), transparent); box-shadow: 0 0 12px 2px color-mix(in oklab, var(--violet) 45%, transparent); animation: lt-scan 4s linear infinite; will-change: transform, opacity; }

@@ -58,10 +58,10 @@ export function ProgressBar({
   const v = Math.min(100, Math.max(0, value));
   const gradient =
     tone === "success"
-      ? "linear-gradient(90deg,#10b981,#34d399)"
+      ? "linear-gradient(90deg,var(--success))"
       : tone === "cyan"
-        ? "linear-gradient(90deg,#0891b2,#22d3ee)"
-        : "linear-gradient(90deg,#7c3aed,#6366f1,#22d3ee)";
+        ? "linear-gradient(90deg,var(--cyan))"
+        : "linear-gradient(90deg,var(--violet),var(--violet-soft))";
   return (
     <div
       role="progressbar"
