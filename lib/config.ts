@@ -66,7 +66,7 @@ export const config = {
   whisperCmd: process.env.WHISPER_CMD || "",
   storageDir: path.resolve(process.env.STORAGE_DIR || "storage"),
   paystackKey: process.env.PAYSTACK_SECRET_KEY || "",
-  youtubeApiKey: process.env.YOUTUBE_API_KEY || "",
+  youtubeApiKey: (process.env.YOUTUBE_API_KEY || process.env.API_KEY || "").trim(),
   twitchClientId: process.env.TWITCH_CLIENT_ID || "",
   twitchClientSecret: process.env.TWITCH_CLIENT_SECRET || "",
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
