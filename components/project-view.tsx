@@ -383,7 +383,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
                 <Link2 size={18} />
               </span>
               <div>
-                <h2 className="text-sm font-semibold text-mist">Link recognised — waiting for an authorised file</h2>
+                <h2 className="text-sm font-semibold text-mist">Waiting for media</h2>
                 <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
                   ClipFlow checked this {platform ? PLATFORM_LABEL[platform] : "platform"} link with the
                   platform&apos;s own API. The media itself cannot be retrieved through an authorised

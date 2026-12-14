@@ -15,12 +15,12 @@ export function formatClock(seconds: number | null | undefined) {
 
 const STATUS_LABELS: Record<string, string> = {
   uploading: "Uploading",
-  validating_url: "Validating",
-  retrieving_metadata: "Checking link",
-  awaiting_authorized_media: "Needs file",
-  queued: "Queued",
+  validating_url: "Validating URL",
+  retrieving_metadata: "Retrieving metadata",
+  awaiting_authorized_media: "Waiting for media",
+  queued: "Processing",
   processing: "Processing",
-  completed: "Completed",
+  completed: "Ready",
   failed: "Failed",
 };
 

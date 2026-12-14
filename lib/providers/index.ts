@@ -10,6 +10,19 @@ const providers: Record<Platform, Provider> = {
   kick: kickProvider,
 };
 
+/**
+ * Register an additional authorised source adapter at runtime. New providers
+ * (for example an enterprise Vimeo or Loom adapter) can be plugged in here
+ * without touching the core pipeline, as long as they implement Provider.
+ */
+export function registerProvider(platform: Platform, provider: Provider) {
+  providers[platform] = provider;
+}
+
+export function listProviders(): Platform[] {
+  return Object.keys(providers) as Platform[];
+}
+
 export async function resolveSource(
   link: ParsedLink,
   ctx: { userId: string; projectId: string; afterTwitchConnect?: boolean },
