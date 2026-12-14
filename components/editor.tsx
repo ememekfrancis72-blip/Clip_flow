@@ -324,7 +324,6 @@ export function ClipEditor({
   };
 
   const tabs: Array<{ id: Tab; label: string; icon: typeof Type }> = [
-    { id: "trim", label: "Trim", icon: RotateCcw },
     { id: "captions", label: "Captions", icon: Captions },
     { id: "layout", label: "Layout", icon: Settings2 },
     { id: "audio", label: "Audio", icon: Volume2 },
@@ -381,9 +380,33 @@ export function ClipEditor({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-        {/* PREVIEW */}
-        <div className="lg:sticky lg:top-20 lg:self-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)_360px]">
+        {/* LEFT PANEL */}
+        <aside className="order-3 space-y-4 lg:order-none lg:sticky lg:top-20 lg:self-start">
+          <div className="card p-4">
+            <p className="eyebrow">Project</p>
+            <p className="mt-1 truncate text-sm font-semibold text-mist">{clip.project.title || "Project"}</p>
+            <div className="mt-2 space-y-1 text-[0.7rem] text-muted">
+              <div className="flex justify-between"><span>Clip range</span><span className="text-mist">{formatClock(clip.startTime)} → {formatClock(clip.endTime)}</span></div>
+              <div className="flex justify-between"><span>Score</span><span className="text-mist">{Math.round(clip.score)}</span></div>
+              <div className="flex justify-between"><span>Aspect</span><span className="text-mist">{settings.aspectRatio}</span></div>
+            </div>
+            <Link href="/dashboard/clips" className="btn btn-ghost btn-sm mt-3 w-full">All clips</Link>
+          </div>
+          <details className="card p-4 lg:open" open>
+            <summary className="cursor-pointer list-none text-xs font-semibold text-mist lg:cursor-default">Transcript</summary>
+            <p className="mt-2 max-h-40 overflow-y-auto text-[0.72rem] leading-relaxed text-muted">
+              {clip.transcript || "No transcript yet."}
+            </p>
+          </details>
+          <div className="card p-4">
+            <p className="eyebrow">Assets</p>
+            <Link href="/dashboard/templates" className="btn btn-ghost btn-sm mt-2 w-full">Brand templates</Link>
+          </div>
+        </aside>
+
+        {/* PREVIEW (center) */}
+        <div className="order-1 lg:order-none lg:sticky lg:top-20 lg:self-start">
           <div className="card overflow-hidden p-3">
             <div
               className="relative mx-auto overflow-hidden rounded-xl bg-black"
@@ -429,8 +452,8 @@ export function ClipEditor({
           </div>
         </div>
 
-        {/* CONTROLS */}
-        <div className="card overflow-hidden">
+        {/* CONTROLS (right panel) */}
+        <div className="order-2 card overflow-hidden lg:order-none">
           <div className="grid grid-cols-5 border-b border-line bg-panel-2/40 sm:flex sm:overflow-x-auto sm:scroll-thin">
             {tabs.map((item) => (
               <button
@@ -450,53 +473,6 @@ export function ClipEditor({
           </div>
 
           <div className="space-y-5 p-4 sm:p-5">
-            {tab === "trim" && (
-              <>
-                <Field label="Start trim" hint={`${settings.trimStart.toFixed(1)}s into the clip`}>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0, sourceDuration - settings.trimEnd - 3)}
-                    step={0.1}
-                    value={settings.trimStart}
-                    onChange={(e) => update("trimStart", Number(e.target.value))}
-                    className="w-full accent-violet-500"
-                  />
-                </Field>
-                <Field label="End trim" hint={`${settings.trimEnd.toFixed(1)}s removed from the end`}>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0, sourceDuration - settings.trimStart - 3)}
-                    step={0.1}
-                    value={settings.trimEnd}
-                    onChange={(e) => update("trimEnd", Number(e.target.value))}
-                    className="w-full accent-violet-500"
-                  />
-                </Field>
-                <div className="rounded-lg border border-line/70 bg-panel-2/40 p-3 text-xs text-muted">
-                  <div className="flex justify-between">
-                    <span>Original clip</span>
-                    <span className="text-mist">{formatClock(sourceDuration)}</span>
-                  </div>
-                  <div className="mt-1 flex justify-between">
-                    <span>After trim</span>
-                    <span className="font-semibold text-mist">{formatClock(effectiveDuration)}</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    update("trimStart", 0);
-                    update("trimEnd", 0);
-                  }}
-                >
-                  <RotateCcw size={13} /> Reset trim
-                </button>
-              </>
-            )}
-
             {tab === "captions" && (
               <>
                 <div>
@@ -863,6 +839,51 @@ export function ClipEditor({
               </>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* BOTTOM: trim + timeline */}
+      <div className="card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-mist">Trim &amp; timing</span>
+          <span className="text-[0.68rem] text-muted">Output length: <span className="font-semibold text-mist">{formatDuration(effectiveDuration)}</span></span>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label="Start trim" hint={`${settings.trimStart.toFixed(1)}s into the clip`}>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, sourceDuration - settings.trimEnd - 3)}
+              step={0.1}
+              value={settings.trimStart}
+              onChange={(e) => update("trimStart", Number(e.target.value))}
+              className="w-full accent-violet-500"
+            />
+          </Field>
+          <Field label="End trim" hint={`${settings.trimEnd.toFixed(1)}s removed from the end`}>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, sourceDuration - settings.trimStart - 3)}
+              step={0.1}
+              value={settings.trimEnd}
+              onChange={(e) => update("trimEnd", Number(e.target.value))}
+              className="w-full accent-violet-500"
+            />
+          </Field>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <span>Original clip: {formatClock(sourceDuration)}</span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              update("trimStart", 0);
+              update("trimEnd", 0);
+            }}
+          >
+            <RotateCcw size={13} /> Reset trim
+          </button>
         </div>
       </div>
 
