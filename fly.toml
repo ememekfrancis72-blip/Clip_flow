@@ -1,18 +1,4 @@
-# Fly.io config for ClipFlow.
-#
-# One Machine, 1 shared CPU and 1 GB RAM, plus a 10 GB volume for the SQLite
-# database and the uploaded/rendered media. The app needs a long-running Node
-# process with FFmpeg and a writable disk, so it runs the repo Dockerfile.
-#
-# Create the volume once, in the same region as the app:
-#   fly volumes create clipflow_data --size 10 --region iad
-#
-# Keys that must not live in this file go in as secrets:
-#   fly secrets set SESSION_SECRET=... SIGNING_SECRET=... APP_URL=https://<app>.fly.dev
-#
-# The app name must be free. If "clipflow" is taken, rename `app` and redeploy.
-
-app = "clipflow"
+app = "clipflowtool"
 primary_region = "iad"
 
 [build]
@@ -23,22 +9,20 @@ primary_region = "iad"
   NEXT_TELEMETRY_DISABLED = "1"
   PORT = "3002"
   HOSTNAME = "0.0.0.0"
-  # One process handles uploads and rendering.
   WORKER_MODE = "inline"
-  # Paths inside the mounted volume.
   DATABASE_PATH = "/data/clipflow.db"
   STORAGE_DIR = "/data/storage"
   MAX_UPLOAD_MB = "500"
   MAX_DURATION_SECONDS = "10800"
   FREE_MONTHLY_CREDITS = "120"
   PRO_MONTHLY_CREDITS = "1200"
+  FFMPEG_PATH = "/usr/bin/ffmpeg"
+  FFPROBE_PATH = "/usr/bin/ffprobe"
 
 [http_service]
   internal_port = 3002
   force_https = true
-  # Keep the Machine up: a render must not stop halfway.
   auto_stop_machines = "off"
-  auto_start_machines = true
   min_machines_running = 1
 
   [[http_service.checks]]
