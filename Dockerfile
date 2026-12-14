@@ -5,7 +5,9 @@ FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
-# postinstall downloads the bundled static FFmpeg/ffprobe into ./bin
+# setup-binaries.sh runs as a postinstall step and needs the scripts folder
+COPY scripts ./scripts
+# postinstall copies the bundled static FFmpeg/ffprobe into ./bin
 RUN npm ci --no-audit --no-fund
 
 FROM node:22-bookworm-slim AS build
@@ -29,8 +31,9 @@ COPY --from=build /app/.next ./.next
 COPY --from=build /app/scripts ./scripts
 COPY --from=deps /app/bin ./bin
 RUN mkdir -p /app/data /app/storage && chown node:node /app/data /app/storage
-USER node
+COPY --from=build /app/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 EXPOSE 3002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3002/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["npm", "run", "start"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
