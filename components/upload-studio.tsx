@@ -281,7 +281,7 @@ export function UploadStudio({ providers, plan, maxUploadMb, initialUrl, drive }
         </Badge>
       </div>
 
-      <div className="mt-6 grid grid-cols-3 gap-1 rounded-xl border border-line bg-panel p-1 sm:max-w-xl">
+      <div className="mt-6 grid grid-cols-3 gap-1 rounded-xl border border-line bg-panel-2/60 p-1 sm:max-w-xl shadow-sm">
         <button
           type="button"
           onClick={() => {

@@ -431,7 +431,7 @@ export function ClipEditor({
 
         {/* CONTROLS */}
         <div className="card overflow-hidden">
-          <div className="grid grid-cols-5 border-b border-line/70 sm:flex sm:overflow-x-auto sm:scroll-thin">
+          <div className="grid grid-cols-5 border-b border-line bg-panel-2/40 sm:flex sm:overflow-x-auto sm:scroll-thin">
             {tabs.map((item) => (
               <button
                 key={item.id}
