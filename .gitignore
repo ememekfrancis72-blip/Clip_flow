@@ -16,6 +16,10 @@ next-env.d.ts
 # Local working notes and screenshots (not part of the app)
 shots/
 MIGRATION_AUDIT.md
+# Local safety copies and previews (not part of the app)
+backups/
+clipflow-demo.zip
+demo-publish/
 /freebuff-sites-build/
 /.open-next/
 /.wrangler/
