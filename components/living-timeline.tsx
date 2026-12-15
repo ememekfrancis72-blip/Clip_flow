@@ -12,7 +12,7 @@ export function LivingTimeline() {
 
   return (
     <div
-      className="relative mx-auto w-full max-w-5xl overflow-hidden rounded-2xl border border-line bg-panel/60 p-4 sm:p-6"
+      className="relative mx-auto w-full max-w-5xl overflow-hidden rounded-2xl border border-line bg-panel/70 p-4 sm:p-6"
       aria-hidden
     >
       <div className="flex items-center justify-between text-[0.68rem] uppercase tracking-wider text-muted">
@@ -23,7 +23,7 @@ export function LivingTimeline() {
       </div>
 
       <div className="lt-strip relative mt-4 h-16 w-full overflow-hidden rounded-xl border border-line/70 bg-navy">
-        <div className="absolute inset-0 bg-gradient-to-r from-violet/20 via-cyan/10 to-violet/20" />
+        <div className="absolute inset-0 bg-gradient-to-r from-violet/25 via-violet-bright/10 to-violet/25" />
         <div className="absolute inset-y-0 left-0 right-0 flex items-center px-4">
           <div className="h-1.5 w-full rounded-full bg-line/80" />
         </div>
@@ -33,7 +33,7 @@ export function LivingTimeline() {
             className="lt-marker absolute top-1/2 -translate-y-1/2"
             style={{ left: `${m}%`, animationDelay: `${i * 0.15}s` }}
           >
-            <span className="block h-5 w-0.5 rounded-full bg-violet-soft shadow-[0_0_8px_1px_rgba(167,139,250,.6)]" />
+            <span className="block h-5 w-0.5 rounded-full bg-violet-soft shadow-[0_0_8px_1px_rgba(192,132,252,0.55)]" />
           </span>
         ))}
         <span className="timeline-scan" />
@@ -60,7 +60,7 @@ export function LivingTimeline() {
 
       <div className="mt-5 flex items-center gap-4">
         <div className="lt-vertical relative h-40 w-24 shrink-0 overflow-hidden rounded-xl border border-line bg-black">
-          <div className="absolute inset-0 bg-gradient-to-b from-violet/30 via-cyan/10 to-black" />
+          <div className="absolute inset-0 bg-gradient-to-b from-violet-bright/40 via-violet/15 to-black" />
           <div className="absolute inset-x-2 bottom-6 rounded-md bg-black/60 px-2 py-1 text-center">
             <span className="lt-caption block text-[0.55rem] font-bold uppercase tracking-wide text-white">
               This is the moment

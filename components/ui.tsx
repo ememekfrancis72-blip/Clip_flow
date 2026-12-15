@@ -4,29 +4,59 @@ export function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
-export function Logo({ compact = false }: { compact?: boolean }) {
+const MARK_PATH =
+  "M53.55 17.47A26 26 0 1 0 53.55 46.53L43.19 39.55A13.5 13.5 0 1 1 43.19 24.45Z";
+const MARK_CUT = "M4 60L13 49L50 12L60 4L51 15L16 52Z";
+
+/**
+ * ClipFlow brand logo: the gradient C mark with a lightning cut, plus the
+ * lowercase wordmark. The mark itself carries the C, so the wordmark reads
+ * "lipflow" beside it.
+ */
+export function Logo({
+  compact = false,
+  tone = "auto",
+  size = "md",
+  className,
+}: {
+  /** Show only the C mark. */
+  compact?: boolean;
+  /** "auto" uses the purple gradient, "white" is for dark backgrounds, "dark" is for light backgrounds. */
+  tone?: "auto" | "white" | "dark";
+  size?: "sm" | "md" | "lg";
+  className?: string;
+}) {
+  const dim = size === "sm" ? 24 : size === "lg" ? 40 : 30;
+  const gradId = `cf-mark-${tone}`;
+  const cutId = `cf-mark-cut-${tone}`;
+  const stops =
+    tone === "white"
+      ? [["0", "#FFFFFF"], ["1", "#D9CFF2"]]
+      : tone === "dark"
+        ? [["0", "#A855F7"], ["0.55", "#7C3AED"], ["1", "#4C1D95"]]
+        : [["0", "#D8B4FE"], ["0.35", "#A855F7"], ["0.72", "#7C3AED"], ["1", "#4C1D95"]];
+  const wordClass =
+    size === "sm" ? "text-[0.98rem]" : size === "lg" ? "text-[1.45rem]" : "text-[1.18rem]";
+  const wordTone = tone === "white" ? "text-white" : tone === "dark" ? "text-[#2B1459]" : "brand-word";
   return (
-    <span className="inline-flex items-center gap-2" role="img" aria-label="ClipFlow">
-      {/* Mark: a thin open C, the C of ClipFlow, with a solid play triangle inside. */}
-      <svg
-        width="28"
-        height="28"
-        viewBox="0 0 32 32"
-        fill="none"
-        aria-hidden
-        className="shrink-0 text-mist"
-      >
-        <path
-          d="M23.6 9A10.33 10.33 0 1 0 23.6 23"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <path d="M14.4 12.7 20.1 16 14.4 19.3Z" fill="currentColor" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+    <span className={cx("inline-flex items-center gap-[0.42em] leading-none", className)} role="img" aria-label="ClipFlow">
+      <svg width={dim} height={dim} viewBox="0 0 64 64" fill="none" aria-hidden className="shrink-0">
+        <defs>
+          <linearGradient id={gradId} x1="8" y1="6" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+            {stops.map(([offset, color]) => (
+              <stop key={offset} offset={offset} stopColor={color} />
+            ))}
+          </linearGradient>
+          <mask id={cutId}>
+            <rect width="64" height="64" fill="#fff" />
+            <path d={MARK_CUT} fill="#000" />
+          </mask>
+        </defs>
+        <path mask={`url(#${cutId})`} fill={`url(#${gradId})`} d={MARK_PATH} />
       </svg>
       {!compact && (
-        <span className="text-[1.05rem] font-semibold tracking-tight text-mist">
-          Clip<span className="font-light opacity-75">Flow</span>
+        <span className={cx("font-extrabold lowercase tracking-[-0.045em]", wordClass, wordTone)}>
+          lipflow
         </span>
       )}
     </span>

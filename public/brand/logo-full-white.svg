@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236 80" role="img" aria-label="ClipFlow">
+  <defs>
+    <linearGradient id="cfw" x1="78" y1="26" x2="228" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#CFC3EE"/>
+    </linearGradient>
+    <mask id="cfcut">
+      <rect width="80" height="80" fill="#fff"/>
+      <path d="M8 72L17 61L58 20L70 10L59 23L22 64Z" fill="#000"/>
+    </mask>
+  </defs>
+  <g transform="translate(4 8)">
+    <path mask="url(#cfcut)" fill="url(#cfw)" d="M53.55 17.47A26 26 0 1 0 53.55 46.53L43.19 39.55A13.5 13.5 0 1 1 43.19 24.45Z"/>
+  </g>
+  <text x="74" y="55" fill="url(#cfw)" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="47" font-weight="800" letter-spacing="-1.8">lipflow</text>
+</svg>

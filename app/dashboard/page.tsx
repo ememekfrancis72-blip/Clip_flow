@@ -164,7 +164,7 @@ export default async function DashboardHome() {
             href="/dashboard/create?tab=upload"
             className="group flex items-center gap-3 rounded-xl border border-line bg-panel-2/60 p-4 transition hover:border-violet/50 hover:bg-panel-2"
           >
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-violet to-indigo-500 text-white">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-violet to-violet-bright text-white">
               <Upload size={19} />
             </span>
             <span className="min-w-0 flex-1">
@@ -175,14 +175,14 @@ export default async function DashboardHome() {
           </Link>
           <Link
             href="/dashboard/create?tab=link"
-            className="group flex items-center gap-3 rounded-xl border border-line bg-panel-2/60 p-4 transition hover:border-cyan/50 hover:bg-panel-2"
+            className="group flex items-center gap-3 rounded-xl border border-line bg-panel-2/60 p-4 transition hover:border-violet-bright/50 hover:bg-panel-2"
           >
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-cyan-500 to-sky-600 text-white">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-violet-deep to-violet-bright text-white">
               <Link2 size={19} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-mist">Paste a video URL</span>
-              <span className="block text-xs text-muted">Direct .mp4 / .mov / .webm links</span>
+              <span className="block text-sm font-semibold text-mist">Import from a link</span>
+              <span className="block text-xs text-muted">YouTube, Twitch, Kick or direct video links</span>
             </span>
             <ArrowRight size={17} className="text-muted transition group-hover:translate-x-0.5 group-hover:text-mist" />
           </Link>

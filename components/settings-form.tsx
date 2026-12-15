@@ -116,7 +116,7 @@ export function SettingsForm({
               className="h-11 w-11 rounded-full object-cover ring-1 ring-white/15"
             />
           ) : (
-            <span className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-violet to-cyan text-sm font-bold text-white">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-violet-bright to-violet-deep text-sm font-bold text-white">
               {(user.name || user.email).slice(0, 1).toUpperCase()}
             </span>
           )}

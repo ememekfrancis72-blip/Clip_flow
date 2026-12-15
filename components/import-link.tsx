@@ -153,7 +153,7 @@ export function ImportLink({
 
   return (
     <section className={cx("card relative overflow-hidden", compact ? "p-4 sm:p-5" : "p-5 sm:p-6")}>
-      <div className="pointer-events-none absolute -top-20 -right-10 h-48 w-48 rounded-full bg-cyan/15 blur-3xl" />
+      <div className="pointer-events-none absolute -top-20 -right-10 h-48 w-48 rounded-full bg-violet-bright/15 blur-3xl" />
       <div className="relative">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>

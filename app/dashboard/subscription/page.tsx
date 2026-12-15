@@ -81,7 +81,7 @@ export default async function SubscriptionPage() {
             className={`card relative p-5 ${plan.id === "pro" ? "border-violet/40" : ""}`}
           >
             {plan.id === "pro" && (
-              <span className="absolute -top-2.5 right-5 rounded-full bg-gradient-to-r from-violet to-cyan px-2.5 py-0.5 text-[0.58rem] font-bold tracking-wide text-white uppercase">
+              <span className="absolute -top-2.5 right-5 rounded-full bg-gradient-to-r from-violet to-violet-bright px-2.5 py-0.5 text-[0.58rem] font-bold tracking-wide text-white uppercase">
                 Best value
               </span>
             )}

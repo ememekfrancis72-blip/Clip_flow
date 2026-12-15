@@ -18,9 +18,10 @@ export default async function SignupPage({
   const { next, error, ref } = await searchParams;
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
       {ref ? <ReferralCapture code={ref} /> : null}
-      <div className="hero-glow" />
+      <div className="hero-glow" aria-hidden />
+      <div className="hero-grid" aria-hidden />
       <div className="grid w-full max-w-4xl animate-fade-up gap-10 lg:grid-cols-[0.9fr_1fr] lg:items-center">
         <div className="hidden lg:block">
           <Logo />

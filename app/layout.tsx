@@ -9,15 +9,30 @@ import { APP_NAME } from "@/lib/config";
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: `${APP_NAME} — Turn long videos into moments worth sharing`,
+  title: {
+    default: `${APP_NAME} — Turn long videos into moments worth sharing`,
+    template: `%s · ${APP_NAME}`,
+  },
   description:
     "ClipFlow analyses long videos, finds the moments worth watching, and renders captioned vertical clips ready for every platform.",
+  applicationName: APP_NAME,
+  icons: {
+    icon: [{ url: "/brand/favicon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/brand/favicon.svg", type: "image/svg+xml" }],
+  },
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: APP_NAME,
+    statusBarStyle: "black-translucent",
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0b",
+  themeColor: "#090811",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("clipflow-theme");document.documentElement.dataset.theme=t==="light"?"light":"dark";}catch(e){document.documentElement.dataset.theme="dark";}})();`;

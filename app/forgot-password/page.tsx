@@ -38,8 +38,9 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="hero-glow" />
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
+      <div className="hero-glow" aria-hidden />
+      <div className="hero-grid" aria-hidden />
       <div className="w-full max-w-sm animate-fade-up">
         <Link href="/login" className="mb-8 flex w-fit items-center gap-2 text-xs font-medium text-muted hover:text-mist">
           <ArrowLeft size={14} /> Back to sign in

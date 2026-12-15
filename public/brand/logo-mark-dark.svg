@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ClipFlow C mark">
+  <defs>
+    <mask id="cut">
+      <rect width="64" height="64" fill="#fff"/>
+      <path d="M4 60L13 49L50 12L60 4L51 15L16 52Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path mask="url(#cut)" fill="#2B1459" d="M53.55 17.47A26 26 0 1 0 53.55 46.53L43.19 39.55A13.5 13.5 0 1 1 43.19 24.45Z"/>
+</svg>
