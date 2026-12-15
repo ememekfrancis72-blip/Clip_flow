@@ -28,3 +28,5 @@ demo-publish/
 public/translations/
 weglot/metadata-*/
 weglot/*.log
+
+.eval-credits

@@ -17,6 +17,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { Badge, ProgressBar, Spinner, cx } from "./ui";
+import { CreditConfirm, CreditEstimator } from "./credit-estimator";
 import { formatClock, formatDuration } from "@/lib/format";
 import { useToast } from "./toast";
 
@@ -103,6 +104,9 @@ export function ClipEditor({
   const [reframePreviewUrl, setReframePreviewUrl] = useState<string | null>(null);
   const [reframeStatus, setReframeStatus] = useState<string | null>(null);
   const [reframeLoading, setReframeLoading] = useState(false);
+  const [reframeCost, setReframeCost] = useState<number | null>(null);
+  const [reframeAvailable, setReframeAvailable] = useState(0);
+  const [reframeConfirmOpen, setReframeConfirmOpen] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -152,15 +156,15 @@ export function ClipEditor({
     try {
       const res = await fetch(`/api/clips/${clipId}/reframe`, { cache: "no-store" });
       const data = (await res.json().catch(() => ({}))) as {
+        cost?: number;
         analysis?: { previewUrl?: string | null; trackingConfidence?: number; fallback?: boolean; fallbackReason?: string | null; numFaces?: number; numTracks?: number };
       };
       if (data.analysis) {
         setReframePreviewUrl(data.analysis.previewUrl ?? null);
         const a = data.analysis;
         setReframeStatus(
-          a.fallback
-            ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.`
-            : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`,
+          `${a.fallback ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.` : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`}` +
+            (data.cost ? ` ${data.cost} credits used.` : ""),
         );
       } else {
         setReframePreviewUrl(null);
@@ -241,14 +245,43 @@ export function ClipEditor({
     void tick();
   }
 
+  async function prepareReframe() {
+    try {
+      const res = await fetch("/api/credits/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feature: "smartReframe" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        feature?: { credits?: number };
+        wallet?: { available?: number };
+        error?: string;
+      };
+      if (!res.ok || !data.feature?.credits) {
+        setReframeStatus(`${data.error || "Smart Reframe is not available."} Upgrade to Pro to use Smart Reframe.`);
+        return;
+      }
+      setReframeCost(data.feature.credits);
+      setReframeAvailable(data.wallet?.available ?? 0);
+      setReframeConfirmOpen(true);
+    } catch {
+      setReframeStatus("Could not check the Smart Reframe price. Try again.");
+    }
+  }
+
   async function runReframeAnalyze() {
     if (!settings) return;
+    setReframeConfirmOpen(false);
     setReframeLoading(true);
     setReframeStatus("Analysing faces…");
     try {
+      const key =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const res = await fetch(`/api/clips/${clipId}/reframe`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
           aspectRatio: settings.aspectRatio,
           sensitivity: settings.reframeSensitivity,
@@ -257,6 +290,7 @@ export function ClipEditor({
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
+        cost?: number;
         analysis?: { previewUrl?: string | null; trackingConfidence?: number; fallback?: boolean; fallbackReason?: string | null; numFaces?: number; numTracks?: number };
       };
       if (!res.ok) throw new Error(data.error || "Face tracking failed.");
@@ -264,9 +298,8 @@ export function ClipEditor({
         setReframePreviewUrl(data.analysis.previewUrl ?? null);
         const a = data.analysis;
         setReframeStatus(
-          a.fallback
-            ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.`
-            : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`,
+          `${a.fallback ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.` : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`}` +
+            (data.cost ? ` ${data.cost} credits used.` : ""),
         );
       }
       // persist reframe mode/settings via save? settings already has reframeMode; analysis stored server-side.
@@ -732,7 +765,7 @@ export function ClipEditor({
                       </div>
                       <button
                         type="button"
-                        onClick={runReframeAnalyze}
+                        onClick={prepareReframe}
                         disabled={reframeLoading}
                         className="btn btn-secondary btn-sm"
                       >
@@ -883,9 +916,34 @@ export function ClipEditor({
         </div>
       </div>
 
+      {/* CREDIT ESTIMATE: live backend pricing for these generation settings */}
+      <CreditEstimator
+        durationSec={Math.max(1, effectiveDuration)}
+        resolution={settings.resolution}
+        features={[
+          "captions",
+          ...(plan.id !== "free" && ["auto", "speaker", "multi"].includes(settings.reframeMode)
+            ? ["smartReframe"]
+            : []),
+        ]}
+        title="Estimated cost for a new generation with these settings"
+      />
+
       <p className="text-center text-[0.68rem] text-muted">
-        Saving queues a real FFmpeg render. Re-rendering does not spend processing credits.
+        Saving re-renders this existing clip with FFmpeg and does not spend credits. Credits are
+        charged when a clip is first generated or when you run Smart Reframe analysis.
       </p>
+
+      <CreditConfirm
+        open={reframeConfirmOpen}
+        cost={reframeCost ?? 0}
+        available={reframeAvailable}
+        actionLabel="Run Smart Reframe"
+        busy={reframeLoading}
+        onConfirm={runReframeAnalyze}
+        onCancel={() => setReframeConfirmOpen(false)}
+        extra={<p className="mt-1 text-xs text-muted">One face-tracking analysis will run and a crop preview will be saved.</p>}
+      />
     </div>
   );
 }

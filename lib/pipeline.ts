@@ -2,7 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDb, now, uid } from "./db";
 import { planFor } from "./config";
-import { grantCredits, spendCredits } from "./auth";
+import {
+  defaultGenerationFeatures,
+  estimateGeneration,
+  getCreditConfig,
+  releaseReservation,
+  reserveCredits,
+  settleClipHold,
+  settleReservation,
+} from "./credits";
 import { getUserSettings } from "./settings";
 import {
   extractAudio,
@@ -427,26 +435,6 @@ export async function processProjectJob(jobId: string) {
       projectUpdate(project.id, { thumbnail_key: thumbKey });
     }
 
-    if (!project.charged) {
-      const rangeDuration =
-        project.analysis_start !== null && project.analysis_end !== null
-          ? project.analysis_end - project.analysis_start
-          : info.duration;
-      const minutes = Math.max(1, Math.ceil(rangeDuration / 60));
-      const spend = spendCredits(
-        project.user_id,
-        minutes,
-        `Processed “${project.title}”`,
-        project.id,
-      );
-      if (!spend.ok) {
-        throw new Error(
-          `Not enough credits. This video needs ${minutes} credits and you have ${spend.remaining}.`,
-        );
-      }
-      projectUpdate(project.id, { charged: 1 });
-    }
-
     let transcript = latestTranscript(project.id);
     if (!transcript) {
       if (!info.hasAudio) {
@@ -526,11 +514,67 @@ export async function processProjectJob(jobId: string) {
     projectUpdate(project.id, { transcript_mode: detection.engine });
     ctx.stage("finding_moments", 60);
 
+    // Price the whole batch with the central Credit Engine before any clip is
+    // rendered. One reservation is held atomically and settled with the real
+    // cost of the clips that succeed; failed clips are refunded proportionally.
+    const planId = userPlan.id;
+    const quality = planId === "free" ? "standard" : "high";
+    const resolution = planId === "free" ? 720 : 1080;
+    const generationFeatures = defaultGenerationFeatures(planId);
+    const clipCosts: number[] = [];
+    for (const candidate of detection.candidates) {
+      const est = estimateGeneration({
+        durationSec: Math.max(1, candidate.end - candidate.start),
+        quality,
+        resolution,
+        features: generationFeatures,
+        planId,
+      });
+      clipCosts.push(est.ok ? est.total : 0);
+    }
+    const reservationTotal = clipCosts.reduce((sum, n) => sum + n, 0);
+    let creditReservationId: string | null = null;
+    if (reservationTotal > 0) {
+      const existingRes = db
+        .prepare("SELECT id FROM credit_reservations WHERE idempotency_key = ?")
+        .get(`project:${project.id}:job:${jobId}`) as { id: string } | undefined;
+      if (existingRes) {
+        creditReservationId = existingRes.id;
+      } else {
+        const res = reserveCredits({
+          userId: project.user_id,
+          amount: reservationTotal,
+          idempotencyKey: `project:${project.id}:job:${jobId}`,
+          description: `Generate ${detection.candidates.length} clip(s) from “${project.title}”`,
+          feature: "clip_generation",
+          projectId: project.id,
+          breakdown: {
+            quality,
+            resolution,
+            clips: detection.candidates.map((c, i) => ({
+              start: c.start,
+              end: c.end,
+              credits: clipCosts[i],
+            })),
+          },
+        });
+        if (!res.ok) {
+          throw new Error(
+            `${res.message} This batch needs ${res.required} credits and you have ${res.available}. ${res.shortfall} credits short.`,
+          );
+        }
+        creditReservationId = res.reservation.id;
+        projectUpdate(project.id, { charged: 1, credit_reservation_id: creditReservationId });
+        project.charged = 1;
+      }
+    }
+
     db.prepare("DELETE FROM clips WHERE project_id = ?").run(project.id);
 
     let rendered = 0;
     let failed = 0;
     let lastError = "";
+    let capturedCredits = 0;
     const total = detection.candidates.length;
 
     for (let i = 0; i < detection.candidates.length; i += 1) {
@@ -570,6 +614,7 @@ export async function processProjectJob(jobId: string) {
           },
         });
         rendered += 1;
+        capturedCredits += clipCosts[i] ?? 0;
       } catch (error) {
         failed += 1;
         lastError = error instanceof Error ? error.message : "Rendering failed.";
@@ -584,6 +629,17 @@ export async function processProjectJob(jobId: string) {
       throw new Error(`Clip rendering failed for every moment. ${lastError}`);
     }
 
+    if (creditReservationId) {
+      const policy = getCreditConfig().refundPolicy.partialSuccess;
+      const captured = policy === "none" ? reservationTotal : capturedCredits;
+      settleReservation(
+        creditReservationId,
+        captured,
+        `Generated ${rendered} clip(s) from “${project.title}”`,
+      );
+      projectUpdate(project.id, { credit_reservation_id: null, credit_captured: captured });
+    }
+
     cleanupWork(project.id);
     jobUpdate(jobId, { stage: "completed", progress: 100, status: "completed" });
     projectUpdate(project.id, {
@@ -594,25 +650,14 @@ export async function processProjectJob(jobId: string) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Processing failed.";
     cleanupWork(project.id);
-    // A charged job that made no clip did none of the paid work: give the
-    // credits back (for example when the speech-to-text key is rejected).
-    const charged = (db.prepare("SELECT charged FROM projects WHERE id = ?").get(project.id) as
-      | { charged: number }
-      | undefined)?.charged ?? 0;
-    if (charged) {
-      const made = db
-        .prepare("SELECT COUNT(*) AS n FROM clips WHERE project_id = ? AND status != 'failed'")
-        .get(project.id) as { n: number };
-      if (!made.n) {
-        const rangeDuration =
-          project.analysis_start != null && project.analysis_end != null
-            ? project.analysis_end - project.analysis_start
-            : (project.duration ?? 0);
-        const minutes = Math.max(1, Math.ceil(rangeDuration / 60));
-        grantCredits(project.user_id, minutes, `Refund: “${project.title}” failed`);
-        project.charged = 0;
-        projectUpdate(project.id, { charged: 0 });
-      }
+    // Failed jobs that produced no usable clip get their reservation back.
+    const held = db
+      .prepare("SELECT credit_reservation_id FROM projects WHERE id = ?")
+      .get(project.id) as { credit_reservation_id: string | null } | undefined;
+    if (held?.credit_reservation_id) {
+      releaseReservation(held.credit_reservation_id, `Generation failed — credits refunded: “${project.title}”`);
+      projectUpdate(project.id, { credit_reservation_id: null, charged: 0, credit_captured: 0 });
+      project.charged = 0;
     }
     projectUpdate(project.id, { status: "failed", error_message: message });
     jobUpdate(jobId, { status: "failed", error_message: message, stage: "failed" });
@@ -640,9 +685,13 @@ export async function processRenderJob(jobId: string) {
         jobUpdate(jobId, { progress: Math.min(95, Math.round(10 + fraction * 85)) });
       },
     });
+    // Capture this clip's credit hold on success (idempotent if already settled).
+    settleClipHold(clip.id, true);
     jobUpdate(jobId, { status: "completed", stage: "completed", progress: 100 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Rendering failed.";
+    // Eligible failure: release this clip's hold and refund the credits.
+    settleClipHold(clip.id, false, `Clip render failed — credits refunded`);
     db.prepare("UPDATE clips SET status = 'ready', updated_at = ? WHERE id = ?").run(now(), clip.id);
     jobUpdate(jobId, { status: "failed", stage: "failed", error_message: message });
     throw error;

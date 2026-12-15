@@ -414,6 +414,170 @@ function init(): DatabaseSync {
       detail TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL
     );
+
+    -- ClipFlow Credit Engine ------------------------------------------------
+    CREATE TABLE IF NOT EXISTS credit_wallets (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      daily_balance INTEGER NOT NULL DEFAULT 0,
+      subscription_balance INTEGER NOT NULL DEFAULT 0,
+      purchased_balance INTEGER NOT NULL DEFAULT 0,
+      next_daily_refresh TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_transactions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'subscription',
+      amount INTEGER NOT NULL,
+      balance_after INTEGER NOT NULL,
+      project_id TEXT,
+      clip_id TEXT,
+      reservation_id TEXT,
+      feature TEXT,
+      description TEXT NOT NULL DEFAULT '',
+      reference_id TEXT,
+      idempotency_key TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'completed',
+      provider_cost_minor INTEGER,
+      created_at TEXT NOT NULL,
+      expires_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_credit_tx_user ON credit_transactions(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_credit_tx_reservation ON credit_transactions(reservation_id);
+
+    CREATE TABLE IF NOT EXISTS credit_reservations (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      project_id TEXT,
+      clip_id TEXT,
+      analysis_id TEXT,
+      amount INTEGER NOT NULL,
+      captured_amount INTEGER NOT NULL DEFAULT 0,
+      released_amount INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'reserved',
+      feature TEXT NOT NULL DEFAULT 'generation',
+      description TEXT NOT NULL DEFAULT '',
+      breakdown TEXT NOT NULL DEFAULT '{}',
+      meta TEXT NOT NULL DEFAULT '{}',
+      idempotency_key TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      expires_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_credit_res_user ON credit_reservations(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_credit_res_status ON credit_reservations(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS credit_clip_holds (
+      clip_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reservation_id TEXT NOT NULL REFERENCES credit_reservations(id) ON DELETE CASCADE,
+      amount INTEGER NOT NULL,
+      split TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'reserved',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_usage (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      project_id TEXT,
+      clip_id TEXT,
+      feature TEXT NOT NULL,
+      credits INTEGER NOT NULL,
+      provider TEXT,
+      provider_cost_minor INTEGER,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_credit_usage_user ON credit_usage(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS credit_daily_refreshes (
+      user_id TEXT NOT NULL,
+      refresh_date TEXT NOT NULL,
+      credits INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, refresh_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS subscription_credit_allowances (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      plan TEXT NOT NULL,
+      credits INTEGER NOT NULL,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      payment_reference TEXT NOT NULL UNIQUE,
+      policy TEXT NOT NULL DEFAULT 'replace',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_purchase_orders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      package_id TEXT NOT NULL,
+      credits INTEGER NOT NULL,
+      amount INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT 'paystack',
+      reference TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      channel TEXT,
+      created_at TEXT NOT NULL,
+      paid_at TEXT,
+      refunded_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_credit_orders_user ON credit_purchase_orders(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS credit_packages (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      credits INTEGER NOT NULL,
+      price_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'NGN',
+      active INTEGER NOT NULL DEFAULT 1,
+      sort INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_purchased_lots (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      order_id TEXT,
+      credits_total INTEGER NOT NULL,
+      credits_remaining INTEGER NOT NULL,
+      expires_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_user_id TEXT NOT NULL,
+      target_user_id TEXT,
+      action TEXT NOT NULL,
+      amount INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      detail TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_refunds (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      reservation_id TEXT,
+      order_id TEXT,
+      amount INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
   migrate(db);
   return db;
@@ -440,12 +604,18 @@ function migrate(db: DatabaseSync) {
       ["min_clip_duration", "REAL"],
       ["max_clip_duration", "REAL"],
       ["clip_duration_exact", "INTEGER NOT NULL DEFAULT 0"],
+      ["credit_reservation_id", "TEXT"],
+      ["credit_captured", "INTEGER NOT NULL DEFAULT 0"],
     ],
     users: [
       ["avatar_url", "TEXT NOT NULL DEFAULT ''"],
       ["email_verified", "INTEGER NOT NULL DEFAULT 0"],
       ["role", "TEXT NOT NULL DEFAULT 'user'"],
       ["signup_ip_hash", "TEXT NOT NULL DEFAULT ''"],
+    ],
+    payments: [
+      ["kind", "TEXT NOT NULL DEFAULT 'subscription'"],
+      ["period_days", "INTEGER NOT NULL DEFAULT 30"],
     ],
   };
   for (const [table, columns] of Object.entries(tables)) {

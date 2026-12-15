@@ -8,10 +8,12 @@ export async function POST(req: Request) {
   if (!user) return fail("Sign in to upgrade.", 401);
 
   const body = (await req.json().catch(() => ({}))) as { plan?: string };
-  if (body.plan !== "pro") return fail("Only the Pro plan is purchasable.");
+  if (body.plan !== "pro" && body.plan !== "premium") {
+    return fail("Choose the Pro or Premium plan.");
+  }
 
   try {
-    const { authorizationUrl, reference } = await startCheckout(user);
+    const { authorizationUrl, reference } = await startCheckout(user, body.plan);
     return json({ authorizationUrl, reference });
   } catch (error) {
     if (error instanceof BillingError) return fail(error.message, error.status);

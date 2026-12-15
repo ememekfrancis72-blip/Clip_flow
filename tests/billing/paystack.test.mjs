@@ -132,15 +132,27 @@ try {
     JSON.stringify(payment),
   );
   const ledger = db
-    .prepare("SELECT delta, balance FROM credit_ledger WHERE user_id = ? AND reason LIKE 'Pro subscription payment%'")
+    .prepare("SELECT amount, source, type FROM credit_transactions WHERE user_id = ? AND type = 'grant' AND source = 'subscription'")
     .all(userId);
-  check("exactly one credit grant", ledger.length === 1, `rows: ${JSON.stringify(ledger)}`);
-  const sub = db
-    .prepare("SELECT plan, status, credits_remaining FROM subscriptions WHERE user_id = ?")
+  check(
+    "exactly one subscription credit grant of 1500",
+    ledger.length === 1 && ledger[0].amount === 1500,
+    `rows: ${JSON.stringify(ledger)}`,
+  );
+  const wallet = db
+    .prepare("SELECT daily_balance, subscription_balance, purchased_balance FROM credit_wallets WHERE user_id = ?")
     .get(userId);
   check(
-    "subscription is Pro with the full allowance",
-    sub.plan === "pro" && sub.status === "active" && sub.credits_remaining === 1200,
+    "wallet holds the full Pro allowance in the subscription bucket",
+    wallet?.subscription_balance === 1500 && wallet?.purchased_balance === 0,
+    JSON.stringify(wallet),
+  );
+  const sub = db
+    .prepare("SELECT plan, status FROM subscriptions WHERE user_id = ?")
+    .get(userId);
+  check(
+    "subscription is Pro and active",
+    sub.plan === "pro" && sub.status === "active",
     JSON.stringify(sub),
   );
   const user = db.prepare("SELECT plan FROM users WHERE id = ?").get(userId);
@@ -154,8 +166,8 @@ try {
   });
   const verifyPaidBody = await verifyPaid.json();
   check(
-    "verify returns the paid reference",
-    verifyPaid.status === 200 && verifyPaidBody.ok === true && verifyPaidBody.credits === 1200,
+    "verify returns the paid reference with the wallet balance (100 daily + 1500 Pro)",
+    verifyPaid.status === 200 && verifyPaidBody.ok === true && verifyPaidBody.credits === 1600,
     JSON.stringify(verifyPaidBody),
   );
 
@@ -175,7 +187,7 @@ try {
   const html = await page.text();
   check(
     "subscription page renders payment history",
-    page.status === 200 && html.includes(reference) && html.includes("Payment history"),
+    page.status === 200 && html.includes(reference) && html.includes("Subscription payments"),
     `status ${page.status}`,
   );
   check("subscription page shows the NGN price", html.includes("₦25,000"), "");

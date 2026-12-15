@@ -76,7 +76,9 @@ export const config = {
 export const freeCredits = num(process.env.FREE_MONTHLY_CREDITS, 120);
 export const proCredits = num(process.env.PRO_MONTHLY_CREDITS, 1200);
 
-export type PlanId = "free" | "pro";
+export type PlanId = "free" | "pro" | "premium";
+
+export const PLAN_IDS: PlanId[] = ["free", "pro", "premium"];
 
 export const PLANS: Record<
   PlanId,
@@ -89,6 +91,7 @@ export const PLANS: Record<
     maxClips: number;
     maxExportHeight: number;
     captionPresets: number;
+    priority: boolean;
     description: string;
     features: string[];
   }
@@ -98,17 +101,18 @@ export const PLANS: Record<
     name: "Free",
     price: 0,
     currency: "USD",
-    credits: freeCredits,
+    credits: 100,
     maxClips: 3,
     maxExportHeight: 720,
     captionPresets: 3,
-    description: "Try the full pipeline with a small monthly allowance.",
+    priority: false,
+    description: "Try the full pipeline with 100 free credits every day.",
     features: [
-      `${freeCredits} processing credits / month (1 credit = 1 video minute)`,
+      "100 credits per day, refreshed daily",
       "Up to 3 clips per project",
-      "720p MP4 exports",
+      "Standard quality · 720p MP4 exports",
       "3 caption presets",
-      "Center-reframe to 9:16",
+      "Basic AI clipping and centre crop",
     ],
   },
   pro: {
@@ -116,24 +120,45 @@ export const PLANS: Record<
     name: "Pro",
     price: 19,
     currency: "USD",
-    credits: proCredits,
+    credits: 1500,
     maxClips: 15,
     maxExportHeight: 1080,
     captionPresets: 6,
+    priority: false,
     description: "For creators publishing short-form video every week.",
     features: [
-      `${proCredits} processing credits / month`,
+      "1,500 credits every billing month",
       "Up to 15 clips per project",
-      "1080p MP4 exports",
+      "High quality · 1080p MP4 exports",
       "All 6 caption presets + custom styling",
+      "Smart Reframe, AI script and voiceover pricing",
       "Manual reframe positioning and watermark",
-      "Priority processing queue",
+    ],
+  },
+  premium: {
+    id: "premium",
+    name: "Premium",
+    price: 39,
+    currency: "USD",
+    credits: 3000,
+    maxClips: 30,
+    maxExportHeight: 1080,
+    captionPresets: 6,
+    priority: true,
+    description: "For teams and full-time creators who ship every day.",
+    features: [
+      "3,000 credits every billing month",
+      "Everything in Pro",
+      "Higher generation allowance and 30 clips per project",
+      "Premium features including AI dubbing pricing",
+      "Higher processing priority where supported",
+      "All 6 caption presets + custom styling",
     ],
   },
 };
 
 export function planFor(id: string | null | undefined) {
-  return PLANS[id === "pro" ? "pro" : "free"];
+  return PLANS[id === "premium" ? "premium" : id === "pro" ? "pro" : "free"];
 }
 
 /** Diagnostics surfaced in the UI so demo/heuristic mode is never disguised. */

@@ -2,6 +2,13 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { getDb, now, uid } from "./db";
 import { planFor } from "./config";
+import {
+  addCredits,
+  creditBalanceFor,
+  getNextRefresh,
+  reserveCredits,
+  settleReservation,
+} from "./credits";
 import type { UserRow } from "./types";
 
 const COOKIE = "clipflow_session";
@@ -113,14 +120,10 @@ export function getUserByToken(token: string): SessionUser | null {
     return null;
   }
   const user = publicUser(row);
-  if (row.sub_id) {
-    user.credits = Number(row.credits_remaining) || 0;
-    user.renewalDate = row.renewal_date;
-  } else {
-    const sub = ensureSubscription(row.id);
-    user.credits = sub.credits_remaining;
-    user.renewalDate = sub.renewal_date;
-  }
+  if (!row.sub_id) ensureSubscription(row.id);
+  // Live wallet balance from the credit engine (refreshes daily/monthly grants).
+  user.credits = creditBalanceFor(row.id);
+  user.renewalDate = getNextRefresh(row.id).nextRefresh;
   return user;
 }
 
@@ -143,52 +146,50 @@ export function ensureSubscription(userId: string) {
     const plan = planFor(user?.plan);
     const renewal = new Date(Date.now() + 30 * 864e5).toISOString();
     const id = uid();
+    // Allowances are owned by the credit engine's wallets, not this mirror row.
     db.prepare(
-      "INSERT INTO subscriptions (id, user_id, plan, status, credits_remaining, renewal_date, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?, ?, ?)",
-    ).run(id, userId, plan.id, plan.credits, renewal, now(), now());
+      "INSERT INTO subscriptions (id, user_id, plan, status, credits_remaining, renewal_date, created_at, updated_at) VALUES (?, ?, ?, 'active', 0, ?, ?, ?)",
+    ).run(id, userId, plan.id, renewal, now(), now());
     sub = {
       id,
       user_id: userId,
       plan: plan.id,
       status: "active",
-      credits_remaining: plan.credits,
+      credits_remaining: 0,
       renewal_date: renewal,
     };
   }
   return sub;
 }
 
+/** Legacy helper: reserves and immediately captures credits through the Credit Engine. */
 export function spendCredits(userId: string, amount: number, reason: string, projectId?: string) {
-  const db = getDb();
-  const sub = ensureSubscription(userId);
-  if (sub.credits_remaining < amount) {
-    return { ok: false as const, remaining: sub.credits_remaining };
-  }
-  const remaining = sub.credits_remaining - amount;
-  db.prepare("UPDATE subscriptions SET credits_remaining = ?, updated_at = ? WHERE user_id = ?").run(
-    remaining,
-    now(),
+  const reservation = reserveCredits({
     userId,
-  );
-  db.prepare(
-    "INSERT INTO credit_ledger (id, user_id, project_id, delta, balance, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(uid(), userId, projectId ?? null, -amount, remaining, reason, now());
-  return { ok: true as const, remaining };
+    amount,
+    idempotencyKey: `legacy-spend:${uid()}`,
+    description: reason,
+    projectId: projectId ?? null,
+  });
+  if (!reservation.ok) {
+    return { ok: false as const, remaining: reservation.available };
+  }
+  settleReservation(reservation.reservation.id, amount, reason);
+  const balances = reservation.balances;
+  return { ok: true as const, remaining: balances.total - amount };
 }
 
+/** Legacy helper: adds bonus credits to the purchased bucket via the Credit Engine. */
 export function grantCredits(userId: string, amount: number, reason: string) {
-  const db = getDb();
-  const sub = ensureSubscription(userId);
-  const remaining = sub.credits_remaining + amount;
-  db.prepare("UPDATE subscriptions SET credits_remaining = ?, updated_at = ? WHERE user_id = ?").run(
-    remaining,
-    now(),
+  const result = addCredits({
     userId,
-  );
-  db.prepare(
-    "INSERT INTO credit_ledger (id, user_id, project_id, delta, balance, reason, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?)",
-  ).run(uid(), userId, amount, remaining, reason, now());
-  return remaining;
+    source: "purchased",
+    amount,
+    description: reason,
+    type: "grant",
+  });
+  if (!result.ok) return 0;
+  return result.balances.total;
 }
 
 export function createPasswordReset(email: string): { token: string; userId: string } | null {

@@ -19,6 +19,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         avatarUrl: user.avatarUrl,
         plan: user.plan,
         credits: user.credits,
+        nextRefresh: user.renewalDate,
       }}
     >
       {children}

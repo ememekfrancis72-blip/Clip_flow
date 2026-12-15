@@ -194,7 +194,7 @@ export default async function DashboardHome() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Videos processed" value={Number(projectStats.completed ?? 0)} hint={`${Number(projectStats.total ?? 0)} project${Number(projectStats.total ?? 0) === 1 ? "" : "s"} total`} icon={<Video size={17} />} />
         <StatCard label="Clips generated" value={Number(clipStats.rendered ?? 0)} hint={`${Number(clipStats.total ?? 0)} clip${Number(clipStats.total ?? 0) === 1 ? "" : "s"} in library`} icon={<Film size={17} />} />
-        <StatCard label="Available credits" value={user.credits} hint="1 credit = 1 video minute" icon={<Sparkles size={17} />} />
+        <StatCard label="Available credits" value={user.credits} hint="Daily, monthly and purchased balances" icon={<Sparkles size={17} />} />
         <StatCard label="Storage used" value={formatBytes(storageBytes)} hint="Source + rendered files" icon={<FolderOpen size={17} />} />
       </div>
 

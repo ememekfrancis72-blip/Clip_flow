@@ -108,10 +108,11 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 | `YOUTUBE_API_KEY` | — | YouTube metadata: duration, privacy, live status (oEmbed is used without it) |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | — | Twitch Helix metadata + the official clip-download OAuth flow |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google sign-in (OAuth 2.0 + OIDC). See *Google sign-in* below. |
-| `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Pro price in major currency units (converted to kobo/cents automatically) |
+| `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Fallback Pro price in major currency units (live price is editable in Admin → Credits) |
+| `PAYSTACK_PREMIUM_AMOUNT_NGN` | `45000` | Fallback Premium price in major currency units |
 | `PAYSTACK_CURRENCY` | `NGN` | Currency sent to Paystack and shown in pricing |
 | `MAX_UPLOAD_MB` | `500` | Upload/import limit |
-| `FREE_MONTHLY_CREDITS` / `PRO_MONTHLY_CREDITS` | `120` / `1200` | Plan allowances |
+| `CREDIT_FREE_DAILY` / `CREDIT_PRO_MONTHLY` / `CREDIT_PREMIUM_MONTHLY` | `100` / `1500` / `3000` | Initial credit allowances (live values are stored in the database; edit them in Admin → Credit management) |
 | `STORAGE_DIR` | `storage` | Media root |
 | `DATABASE_PATH` | `data/clipflow.db` | SQLite file |
 

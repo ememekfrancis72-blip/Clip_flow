@@ -29,6 +29,7 @@ type User = {
   avatarUrl?: string;
   plan: string;
   credits: number;
+  nextRefresh?: string | null;
 };
 
 const MAIN_LINKS = [
@@ -153,6 +154,7 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
         <div className="space-y-1">
           {ACCOUNT_LINKS.map(renderLink)}
           {admin && (
+            <>
             <Link
               href="/dashboard/admin/affiliate"
               onClick={() => {
@@ -172,6 +174,26 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
               />
               Affiliate admin
             </Link>
+            <Link
+              href="/dashboard/admin/credits"
+              onClick={() => {
+                setOpen(false);
+                setMenuOpen(null);
+              }}
+              aria-current={isActive("/dashboard/admin/credits") ? "page" : undefined}
+              className={cx(
+                "sidebar-link",
+                isActive("/dashboard/admin/credits") && "sidebar-link-active",
+              )}
+            >
+              <Sparkles
+                size={17}
+                strokeWidth={2}
+                className={isActive("/dashboard/admin/credits") ? "text-violet-soft" : undefined}
+              />
+              Credit admin
+            </Link>
+            </>
           )}
         </div>
       </div>
@@ -194,7 +216,7 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
         </div>
         <div className="mt-2.5 flex items-center gap-2 text-[0.68rem] text-muted">
           <Badge tone={user.plan === "pro" ? "violet" : "default"}>{user.plan}</Badge>
-          <span>{user.credits} credits left</span>
+          <span>{user.credits.toLocaleString()} credits left</span>
         </div>
       </div>
       <div className="p-1.5">
@@ -230,20 +252,34 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
     <div className="space-y-3 pt-3">
       <div className="rounded-xl border border-line bg-gradient-to-br from-violet/18 via-panel-2/70 to-panel-2/50 p-3.5">
         <div className="flex items-center justify-between">
-          <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted">Credits</span>
-          <Badge tone={user.plan === "pro" ? "violet" : "default"}>{user.plan}</Badge>
+          <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted">ClipFlow Credits</span>
+          <Badge tone={user.plan !== "free" ? "violet" : "default"}>{user.plan}</Badge>
         </div>
         <p className="mt-1.5 text-2xl font-bold tracking-tight text-mist">
-          {user.credits}
-          <span className="ml-1 text-[0.7rem] font-medium text-muted">minutes left</span>
+          {user.credits.toLocaleString()}
+          <span className="ml-1 text-[0.7rem] font-medium text-muted">credits</span>
         </p>
-        <Link
-          href="/dashboard/subscription"
-          onClick={() => setOpen(false)}
-          className="mt-2 inline-flex items-center gap-1 text-[0.72rem] font-semibold text-violet-soft hover:text-mist"
-        >
-          <Sparkles size={12} /> {user.plan === "pro" ? "Manage plan" : "Upgrade for more"}
-        </Link>
+        {user.nextRefresh && (
+          <p className="mt-0.5 text-[0.64rem] text-muted">
+            Refreshes {new Date(user.nextRefresh).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Link
+            href="/dashboard/credits"
+            onClick={() => setOpen(false)}
+            className="inline-flex items-center gap-1 text-[0.72rem] font-semibold text-violet-soft hover:text-mist"
+          >
+            <Sparkles size={12} /> Credit wallet
+          </Link>
+          <Link
+            href="/dashboard/subscription"
+            onClick={() => setOpen(false)}
+            className="text-[0.72rem] font-semibold text-muted hover:text-mist"
+          >
+            {user.plan === "free" ? "Upgrade" : "Manage plan"}
+          </Link>
+        </div>
       </div>
       <div className="relative" data-account-menu>
         <button
@@ -301,10 +337,14 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2">
             <ThemeToggle />
-            <span className="hidden items-center gap-1.5 rounded-full border border-line bg-panel-2/70 px-3 py-1.5 text-xs font-semibold text-mist sm:inline-flex">
+            <Link
+              href="/dashboard/credits"
+              title="Open credit wallet"
+              className="hidden items-center gap-1.5 rounded-full border border-line bg-panel-2/70 px-3 py-1.5 text-xs font-semibold text-mist transition hover:border-violet-bright/50 sm:inline-flex"
+            >
               <Sparkles size={13} className="text-violet-soft" />
-              {user.credits} credits
-            </span>
+              {user.credits.toLocaleString()} credits
+            </Link>
             <Link href="/dashboard/create" className="btn btn-primary btn-sm">
               <Plus size={15} />
               <span className="hidden sm:inline">New clips</span>

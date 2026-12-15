@@ -11,6 +11,7 @@ import {
   Download,
 } from "lucide-react";
 import { Badge, EmptyState, ProgressBar, cx } from "./ui";
+import { CreditConfirm } from "./credit-estimator";
 import { useToast } from "./toast";
 
 type Candidate = {
@@ -83,6 +84,8 @@ export function AiClipPanel({ projectId, initialPrompt }: { projectId: string; i
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [generating, setGenerating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [costInfo, setCostInfo] = useState<{ cost: number; available: number } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const poll = useCallback(async (id: string) => {
     const res = await fetch(`/api/ai/analysis/${id}`);
@@ -186,23 +189,77 @@ export function AiClipPanel({ projectId, initialPrompt }: { projectId: string; i
     setCandidates((prev) => prev.map((c) => ({ ...c, selected: v })));
   }
 
-  async function generate() {
+  // Backend-priced estimate for the selected clips (never calculated in the browser).
+  useEffect(() => {
+    if (!analysis || analysis.status !== "completed") return;
+    const selected = candidates.filter((c) => c.selected);
+    if (!selected.length) {
+      const clear = setTimeout(() => setCostInfo(null), 0);
+      return () => clearTimeout(clear);
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/credits/estimate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clips: selected.map((c) => ({ durationSec: Math.max(1, c.end - c.start) })) }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          total?: number;
+          wallet?: { available?: number };
+        };
+        if (!cancelled && res.ok && typeof data.total === "number") {
+          setCostInfo({ cost: data.total, available: data.wallet?.available ?? 0 });
+        }
+      } catch {
+        /* the confirm step still validates on the server */
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [analysis, candidates]);
+
+  function generate() {
     if (!analysis) return;
     const selected = candidates.filter((c) => c.selected);
     if (!selected.length) {
       toast.push({ title: "Select at least one moment", tone: "info" });
       return;
     }
+    setConfirmOpen(true);
+  }
+
+  async function confirmGenerate() {
+    if (!analysis) return;
+    const selected = candidates.filter((c) => c.selected);
+    if (!selected.length) return;
     setGenerating(true);
     try {
-      const res = await fetch(`/api/ai/analysis/${analysis.id}/generate`, { method: "POST" });
-      const data = (await res.json()) as { created?: string[]; errors?: string[]; total?: number; error?: string };
+      const key =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const res = await fetch(`/api/ai/analysis/${analysis.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      });
+      const data = (await res.json()) as {
+        created?: string[];
+        errors?: string[];
+        total?: number;
+        cost?: number;
+        error?: string;
+      };
       if (!res.ok) throw new Error(data.error || "Generation failed.");
       toast.push({
         title: "Clips queued",
-        description: `${data.created?.length ?? 0} of ${data.total ?? 0} clip(s) queued for rendering.`,
+        description: `${data.created?.length ?? 0} of ${data.total ?? 0} clip(s) queued · ${data.cost ?? 0} credits reserved.`,
         tone: "success",
       });
+      setConfirmOpen(false);
       window.location.reload();
     } catch (e) {
       toast.push({ title: "Generation failed", description: e instanceof Error ? e.message : "Error", tone: "error" });
@@ -419,8 +476,28 @@ export function AiClipPanel({ projectId, initialPrompt }: { projectId: string; i
             </button>
             <span className="text-xs text-muted">
               {candidates.filter((c) => c.selected).length} selected
+              {costInfo ? (
+                <>
+                  {" "}· Estimated cost: <strong className="font-semibold text-mist">{costInfo.cost} credits</strong>{" "}
+                  · Available: {costInfo.available} credits
+                </>
+              ) : null}
             </span>
           </div>
+          <CreditConfirm
+            open={confirmOpen}
+            cost={costInfo?.cost ?? 0}
+            available={costInfo?.available ?? 0}
+            actionLabel="Generate clips"
+            busy={generating}
+            onConfirm={confirmGenerate}
+            onCancel={() => setConfirmOpen(false)}
+            extra={
+              <p className="mt-1 text-xs text-muted">
+                {candidates.filter((c) => c.selected).length} clip(s) will be queued. Credits are reserved now and refunded for any clip that fails.
+              </p>
+            }
+          />
         </div>
       )}
 

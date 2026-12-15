@@ -6,8 +6,9 @@ import { CheckCircle2, Loader2, TriangleAlert } from "lucide-react";
 import { useToast } from "./toast";
 
 /**
- * Confirms a Paystack checkout after the redirect. The plan is granted by the
- * signed webhook or by the server-side verification call — never by the URL.
+ * Confirms a Paystack checkout after the redirect. The plan or credits are
+ * granted by the signed webhook or by the server-side verification call —
+ * never by the URL.
  */
 export function BillingReturn() {
   const params = useSearchParams();
@@ -31,18 +32,34 @@ export function BillingReturn() {
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
+          kind?: string;
+          plan?: string;
           credits?: number | null;
         };
         if (!res.ok || !data.ok) {
           throw new Error(data.error || "The payment could not be confirmed yet.");
         }
         setState("done");
-        setMessage(
-          typeof data.credits === "number"
-            ? `Pro is active. Your allowance is now ${data.credits} credits.`
-            : "Pro is active. Your credits have been updated.",
-        );
-        toast.push({ title: "Payment confirmed", description: "Your Pro plan is active.", tone: "success" });
+        if (data.kind === "credits") {
+          setMessage(
+            `${(data.credits ?? 0).toLocaleString()} credits were added to your purchased balance.`,
+          );
+          toast.push({
+            title: "Credits added",
+            description: "Your credit pack is in your wallet.",
+            tone: "success",
+          });
+        } else {
+          const planName = data.plan === "premium" ? "Premium" : data.plan === "pro" ? "Pro" : "your plan";
+          setMessage(
+            `${planName} is active. Your available balance is now ${(data.credits ?? 0).toLocaleString()} credits.`,
+          );
+          toast.push({
+            title: "Payment confirmed",
+            description: `${planName} is active.`,
+            tone: "success",
+          });
+        }
         router.refresh();
       } catch (error) {
         setState("error");

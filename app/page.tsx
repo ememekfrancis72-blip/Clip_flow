@@ -22,7 +22,8 @@ import { ReframeDemo } from "@/components/reframe-demo";
 import { Logo } from "@/components/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { PLANS, providerStatus } from "@/lib/config";
-import { proPriceLabel } from "@/lib/pricing";
+import { formatMoney } from "@/lib/pricing";
+import { getCreditConfig } from "@/lib/credits";
 import { getCurrentUser } from "@/lib/auth";
 import { startInlineWorker } from "@/lib/queue";
 
@@ -105,8 +106,17 @@ export default async function LandingPage() {
   startInlineWorker();
   const user = await getCurrentUser();
   const status = providerStatus();
-  const pro = PLANS.pro;
-  const proPrice = proPriceLabel(status.payments === "paystack");
+  const cfg = getCreditConfig();
+  const pricingPlans = [PLANS.free, PLANS.pro, PLANS.premium].map((plan) => ({
+    ...plan,
+    priceLabel:
+      plan.id === "free"
+        ? "$0"
+        : formatMoney(
+            plan.id === "premium" ? cfg.planPrices.premiumMinor : cfg.planPrices.proMinor,
+            cfg.planPrices.currency,
+          ),
+  }));
   const startHref = user ? "/dashboard" : "/signup";
 
   return (
@@ -288,25 +298,28 @@ export default async function LandingPage() {
 
         {/* PRICING */}
         <section id="pricing" className="border-t border-line px-4 py-16 sm:px-6 sm:py-20">
-          <div className="mx-auto max-w-4xl">
+          <div className="mx-auto max-w-5xl">
             <div className="mx-auto max-w-2xl text-center">
               <p className="eyebrow">Pricing</p>
-              <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Simple pricing.</h2>
-              <p className="mt-3 text-base text-muted">Start free. Upgrade when you need more minutes.</p>
+              <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Simple credit pricing.</h2>
+              <p className="mt-3 text-base text-muted">
+                Start free with {cfg.allowances.freeDaily} credits every day. Upgrade when you need more.
+                Credit use depends on video duration, output quality, selected AI features and processing complexity.
+              </p>
             </div>
-            <div className="mt-10 grid gap-4 md:grid-cols-2">
-              {[PLANS.free, pro].map((plan) => {
-                const isPro = plan.id === "pro";
+            <div className="mt-10 grid gap-4 md:grid-cols-3">
+              {pricingPlans.map((plan) => {
+                const highlight = plan.id === "pro";
                 return (
                   <div
                     key={plan.id}
                     className={
-                      isPro
+                      highlight
                         ? "relative rounded-2xl border border-violet-bright/45 bg-panel p-6 shadow-[0_24px_60px_-32px_rgba(124,58,237,0.65)] sm:p-7"
-                        : "card p-6 sm:p-7"
+                        : "card flex flex-col p-6 sm:p-7"
                     }
                   >
-                    {isPro && (
+                    {highlight && (
                       <span className="absolute -top-2.5 right-5 rounded-full bg-gradient-to-r from-violet to-violet-bright px-2.5 py-1 text-[0.62rem] font-bold uppercase tracking-wide text-white">
                         Most popular
                       </span>
@@ -314,13 +327,16 @@ export default async function LandingPage() {
                     <h3 className="text-lg font-semibold">{plan.name}</h3>
                     <p className="mt-1 text-sm text-muted">{plan.description}</p>
                     <p className="mt-5 flex items-baseline gap-1">
-                      <span className="text-4xl font-bold tracking-tight">
-                        {plan.id === "free" ? "$0" : proPrice}
-                      </span>
+                      <span className="text-4xl font-bold tracking-tight">{plan.priceLabel}</span>
                       <span className="text-sm text-muted">/mo</span>
                     </p>
-                    <ul className="mt-6 space-y-2.5 text-sm text-muted">
-                      {plan.features.slice(0, 5).map((feature) => (
+                    <p className="mt-1 text-xs font-semibold text-violet-soft">
+                      {plan.id === "free"
+                        ? `${cfg.allowances.freeDaily} daily credits`
+                        : `${(plan.id === "premium" ? cfg.allowances.premiumMonthly : cfg.allowances.proMonthly).toLocaleString()} monthly credits`}
+                    </p>
+                    <ul className="mt-5 flex-1 space-y-2.5 text-sm text-muted">
+                      {plan.features.slice(0, 6).map((feature) => (
                         <li key={feature} className="flex gap-2.5">
                           <Check size={15} className="mt-0.5 shrink-0 text-violet-soft" />
                           {feature}
@@ -329,14 +345,18 @@ export default async function LandingPage() {
                     </ul>
                     <Link
                       href={user ? "/dashboard/subscription" : "/signup"}
-                      className={`btn mt-7 w-full ${isPro ? "btn-primary" : "btn-secondary"}`}
+                      className={`btn mt-7 w-full ${plan.id !== "free" ? "btn-primary" : "btn-secondary"}`}
                     >
-                      {isPro ? "Upgrade to Pro" : "Start free"}
+                      {plan.id === "free" ? "Start free" : plan.id === "premium" ? "Go Premium" : "Upgrade to Pro"}
                     </Link>
                   </div>
                 );
               })}
             </div>
+            <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-relaxed text-muted">
+              Every generation is priced before it starts: duration × quality tier + selected AI features, capped per
+              generation. Need more? Extra credit packs are available from your credit wallet.
+            </p>
           </div>
         </section>
 
