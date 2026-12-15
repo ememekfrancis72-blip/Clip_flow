@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { canAccessAdmin, hasPermission } from "@/lib/entitlements";
-import { listUsers, getUserDetail, setSuspended, adjustUserCredits } from "@/lib/admin";
+import { listUsers, getUserDetail, setSuspended } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -28,13 +28,6 @@ export async function POST(req: Request) {
     if (!hasPermission(user.id, "admin.users.manage")) return fail("Permission denied.", 403);
     const target = String(body.userId || "");
     setSuspended(user.id, target, action === "suspend", String(body.reason || ""));
-    return json({ ok: true });
-  }
-  if (action === "adjust_credits") {
-    if (!hasPermission(user.id, "admin.credits.adjust")) return fail("Permission denied.", 403);
-    const target = String(body.userId || "");
-    const amount = Number(body.amount);
-    adjustUserCredits(user.id, target, amount, String(body.reason || ""));
     return json({ ok: true });
   }
   return fail("Unknown action.");

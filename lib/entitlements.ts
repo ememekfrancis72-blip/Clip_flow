@@ -1,5 +1,4 @@
 import { getDb, now, uid } from "./db";
-import { isAdminEmail } from "./affiliate";
 
 export type Role =
   | "user"
@@ -99,12 +98,6 @@ export function isAdmin(userId: string): boolean {
 export function hasPermission(userId: string, permission: Permission): boolean {
   const role = getRole(userId);
   if (role === "founder") return true;
-  // DB-stored permission overrides (role_permissions) if present.
-  const db = getDb();
-  const override = db
-    .prepare("SELECT allowed FROM role_permissions WHERE role = ? AND permission = ?")
-    .get(role, permission) as { allowed?: number } | undefined;
-  if (override !== undefined) return override.allowed === 1;
   return ROLE_PERMISSIONS[role]?.includes(permission) ?? false;
 }
 
@@ -146,10 +139,6 @@ export function effectivePlan(userId: string, basePlan: string): "free" | "pro" 
   return (basePlan === "premium" ? "premium" : basePlan === "pro" ? "pro" : "free");
 }
 
-export function requirePermission(userId: string, permission: Permission): boolean {
-  return hasPermission(userId, permission);
-}
-
 export function auditLog(actorUserId: string | null, action: string, targetType: string | null, targetId: string | null, detail: unknown = {}) {
   const db = getDb();
   db.prepare(
@@ -157,39 +146,3 @@ export function auditLog(actorUserId: string | null, action: string, targetType:
   ).run(uid(), actorUserId, action, targetType, targetId, JSON.stringify(detail ?? {}), now());
 }
 
-export function logInternalUsage(params: {
-  userId: string;
-  feature: string;
-  projectId?: string | null;
-  clipId?: string | null;
-  videoDuration?: number | null;
-  outputQuality?: string | null;
-  provider?: string | null;
-  processingTimeMs?: number | null;
-  estimatedCreditCost?: number | null;
-  estimatedProviderCost?: number | null;
-  success?: boolean;
-}) {
-  const db = getDb();
-  db.prepare(
-    "INSERT INTO internal_usage_logs (id, user_id, feature, project_id, clip_id, video_duration, output_quality, provider, processing_time_ms, estimated_credit_cost, estimated_provider_cost, success, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(
-    uid(),
-    params.userId,
-    params.feature,
-    params.projectId ?? null,
-    params.clipId ?? null,
-    params.videoDuration ?? null,
-    params.outputQuality ?? null,
-    params.provider ?? null,
-    params.processingTimeMs ?? null,
-    params.estimatedCreditCost ?? null,
-    params.estimatedProviderCost ?? null,
-    params.success === false ? 0 : 1,
-    now(),
-  );
-}
-
-export function isAdminEmailUser(email: string | null | undefined): boolean {
-  return isAdminEmail(email);
-}

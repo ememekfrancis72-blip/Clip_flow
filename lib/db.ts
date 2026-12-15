@@ -801,13 +801,6 @@ function initAdminTables(db: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
 
-    CREATE TABLE IF NOT EXISTS role_permissions (
-      role TEXT NOT NULL,
-      permission TEXT NOT NULL,
-      allowed INTEGER NOT NULL DEFAULT 1,
-      PRIMARY KEY (role, permission)
-    );
-
     CREATE TABLE IF NOT EXISTS platform_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL,

@@ -1,10 +1,6 @@
 import { getDb, now, uid } from "./db";
-import { canAccessAdmin, hasPermission, auditLog as auditEntitlement, logInternalUsage, getRole } from "./entitlements";
+import { canAccessAdmin, hasPermission, auditLog as auditEntitlement } from "./entitlements";
 import crypto from "node:crypto";
-
-export function requireAdmin(userId: string): boolean {
-  return canAccessAdmin(userId);
-}
 
 export function platformSetting(key: string): string | null {
   const db = getDb();
@@ -91,8 +87,6 @@ export function getUserDetail(userId: string) {
 
 export function suspendUser(actorUserId: string, targetUserId: string, reason = "") {
   const db = getDb();
-  db.prepare("UPDATE users SET plan = plan WHERE id = ?").run(targetUserId);
-  // mark internal access revoked if any
   db.prepare("UPDATE internal_access SET active = 0, revoked_at = ?, reason = ? WHERE user_id = ?").run(now(), reason, targetUserId);
   auditEntitlement(actorUserId, "user.suspend", "user", targetUserId, { reason });
 }
@@ -103,13 +97,6 @@ export function restoreUser(actorUserId: string, targetUserId: string) {
   auditEntitlement(actorUserId, "user.restore", "user", targetUserId, {});
 }
 
-export function adjustUserCredits(actorUserId: string, targetUserId: string, amount: number, reason: string) {
-  // reuse credits adminAdjust? We'll just call addCredits if available
-  const { addCredits } = require("./credits");
-  addCredits({ userId: targetUserId, source: amount >= 0 ? "purchased" : "purchased", amount: Math.abs(amount), type: "adjustment", description: reason || "Admin adjustment" });
-  auditEntitlement(actorUserId, "credits.adjust", "user", targetUserId, { amount, reason });
-}
-
 // ---------- team ----------
 export function countActiveInternal(): number {
   const db = getDb();
@@ -118,13 +105,11 @@ export function countActiveInternal(): number {
 
 export function listTeam() {
   const db = getDb();
-  const rows = db
+  return db
     .prepare(
       `SELECT ia.*, u.email, u.name FROM internal_access ia JOIN users u ON u.id = ia.user_id ORDER BY ia.created_at DESC`,
     )
     .all() as Array<Record<string, unknown>>;
-  // users has no last_sign_in column; fallback
-  return rows.map((r) => ({ ...r, last_sign_in: null }));
 }
 
 export function listInvitations() {
@@ -180,7 +165,7 @@ export function updateTeamMember(actorUserId: string, userId: string, patch: { r
   const db = getDb();
   if (patch.role) {
     db.prepare("UPDATE internal_access SET role = ? WHERE user_id = ?").run(patch.role, userId);
-    db.prepare("UPDATE users SET role = ? WHERE user_id = ?".replace("user_id", "id")).run(patch.role, userId);
+    db.prepare("UPDATE users SET role = ? WHERE id = ?").run(patch.role, userId);
   }
   if (patch.expiresAt !== undefined) {
     db.prepare("UPDATE internal_access SET expires_at = ? WHERE user_id = ?").run(patch.expiresAt, userId);
@@ -221,24 +206,6 @@ export function updateFlag(actorUserId: string, key: string, patch: { enabled?: 
     "UPDATE feature_flags SET enabled = ?, beta = ?, allowed_roles = ?, name = ?, description = ?, updated_by = ?, updated_at = ? WHERE key = ?",
   ).run(Number(enabled), Number(beta), String(allowed), String(name), String(desc), actorUserId, now(), key);
   auditEntitlement(actorUserId, "flag.update", "feature_flag", key, patch as Record<string, unknown>);
-}
-
-export function isFlagEnabled(key: string, userId: string): boolean {
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM feature_flags WHERE key = ?").get(key) as
-    | { enabled: number; beta: number; allowed_roles: string }
-    | undefined;
-  if (!row) return false;
-  if (!row.enabled) return false;
-  const role = getRole(userId);
-  let allowed: string[] = [];
-  try {
-    allowed = JSON.parse(row.allowed_roles);
-  } catch {
-    allowed = [];
-  }
-  if (!allowed.includes(role)) return false;
-  return true;
 }
 
 // ---------- usage ----------
