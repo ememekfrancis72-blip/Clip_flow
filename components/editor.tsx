@@ -383,26 +383,22 @@ export function ClipEditor({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)_360px]">
         {/* LEFT PANEL */}
         <aside className="order-3 space-y-4 lg:order-none lg:sticky lg:top-20 lg:self-start">
-          <div className="card p-4">
-            <p className="eyebrow">Project</p>
-            <p className="mt-1 truncate text-sm font-semibold text-mist">{clip.project.title || "Project"}</p>
-            <div className="mt-2 space-y-1 text-[0.7rem] text-muted">
-              <div className="flex justify-between"><span>Clip range</span><span className="text-mist">{formatClock(clip.startTime)} → {formatClock(clip.endTime)}</span></div>
-              <div className="flex justify-between"><span>Score</span><span className="text-mist">{Math.round(clip.score)}</span></div>
-              <div className="flex justify-between"><span>Aspect</span><span className="text-mist">{settings.aspectRatio}</span></div>
-            </div>
-            <Link href="/dashboard/clips" className="btn btn-ghost btn-sm mt-3 w-full">All clips</Link>
-          </div>
-          <details className="card p-4 lg:open" open>
-            <summary className="cursor-pointer list-none text-xs font-semibold text-mist lg:cursor-default">Transcript</summary>
+          <details className="card p-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-mist">
+              Transcript
+              <span className="text-[0.65rem] font-normal text-muted">Show / hide</span>
+            </summary>
             <p className="mt-2 max-h-40 overflow-y-auto text-[0.72rem] leading-relaxed text-muted">
               {clip.transcript || "No transcript yet."}
             </p>
           </details>
-          <div className="card p-4">
-            <p className="eyebrow">Assets</p>
+          <details className="card p-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-mist">
+              Assets
+              <span className="text-[0.65rem] font-normal text-muted">Show / hide</span>
+            </summary>
             <Link href="/dashboard/templates" className="btn btn-ghost btn-sm mt-2 w-full">Brand templates</Link>
-          </div>
+          </details>
         </aside>
 
         {/* PREVIEW (center) */}
