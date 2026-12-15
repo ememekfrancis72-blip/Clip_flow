@@ -400,20 +400,20 @@
 .timeline-track { position: relative; overflow: hidden; }
 .timeline-scan { position: absolute; top: 0; bottom: 0; width: 2px; background: linear-gradient(180deg, transparent, var(--violet-bright), transparent); box-shadow: 0 0 12px 2px color-mix(in oklab, var(--violet-bright) 45%, transparent); animation: lt-scan 4s linear infinite; will-change: transform, opacity; }
 
-.lt-strip { animation: lt-strip 8s ease-in-out infinite; }
-@keyframes lt-strip { 0% { opacity: 0; transform: scaleX(0.6); } 8% { opacity: 1; transform: scaleX(1); } 92% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(0.6); } }
+.lt-strip { animation: lt-strip 6s ease-in-out infinite; }
+@keyframes lt-strip { 0%, 100% { opacity: 0.9; transform: scaleX(1); } 50% { opacity: 1; transform: scaleX(1.015); } }
 
-.lt-marker { opacity: 0; animation: lt-marker 8s ease-in-out infinite; }
-@keyframes lt-marker { 0%, 12% { opacity: 0; transform: scale(0.6); } 18% { opacity: 1; transform: scale(1); } 70% { opacity: 1; transform: scale(1); } 80%, 100% { opacity: 0; transform: scale(0.6); } }
+.lt-marker { animation: lt-marker 3s ease-in-out infinite; }
+@keyframes lt-marker { 0%, 100% { opacity: 0.65; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1); } }
 
-.lt-card { opacity: 0; transform: translateY(12px); animation: lt-card 8s ease-in-out infinite; }
-@keyframes lt-card { 0%, 30% { opacity: 0; transform: translateY(12px); } 40% { opacity: 1; transform: translateY(0); } 75% { opacity: 1; transform: translateY(0); } 85%, 100% { opacity: 0; transform: translateY(12px); } }
+.lt-card { animation: lt-card 5s ease-in-out infinite; }
+@keyframes lt-card { 0%, 100% { transform: translateY(0); opacity: 0.94; } 50% { transform: translateY(-3px); opacity: 1; } }
 
-.lt-vertical { opacity: 0; transform: scale(0.9) rotate(2deg); animation: lt-vertical 8s ease-in-out infinite; }
-@keyframes lt-vertical { 0%, 45% { opacity: 0; transform: scale(0.9) rotate(2deg); } 55% { opacity: 1; transform: scale(1) rotate(0deg); } 80% { opacity: 1; transform: scale(1) rotate(0deg); } 90%, 100% { opacity: 0; transform: scale(0.9) rotate(2deg); } }
+.lt-vertical { animation: lt-vertical 6s ease-in-out infinite; }
+@keyframes lt-vertical { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.03) rotate(0.5deg); } }
 
-.lt-caption { opacity: 0; animation: lt-caption 8s ease-in-out infinite; }
-@keyframes lt-caption { 0%, 60% { opacity: 0; transform: translateY(4px); } 68% { opacity: 1; transform: translateY(0); } 82% { opacity: 1; transform: translateY(0); } 90%, 100% { opacity: 0; transform: translateY(4px); } }
+.lt-caption { animation: lt-caption 4s ease-in-out infinite; }
+@keyframes lt-caption { 0%, 100% { opacity: 0.85; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-1px); } }
 
 @keyframes lt-scan { 0% { left: 0%; opacity: 0; } 5% { opacity: 1; } 95% { opacity: 1; } 100% { left: 100%; opacity: 0; } }
 

@@ -132,7 +132,7 @@ export default async function LandingPage() {
               </Link>
             ) : (
               <>
-                <Link href="/login" className="btn btn-ghost btn-sm">
+                <Link href="/login" className="btn btn-ghost btn-sm hidden min-[400px]:inline-flex">
                   Sign in
                 </Link>
                 <Link href="/signup" className="btn btn-primary btn-sm">
