@@ -1,5 +1,6 @@
 import { getDb, now, uid } from "./db";
 import { planFor, type PlanId } from "./config";
+import { isCreditExempt } from "./entitlements";
 
 /**
  * ClipFlow Credit Engine
@@ -577,6 +578,10 @@ function refreshTx(db: ReturnType<typeof getDb>, userId: string, nowIso: string,
 }
 
 export function refreshUserCredits(userId: string, at?: string) {
+  if (isCreditExempt(userId)) {
+    const db = getDb();
+    return balancesOf(readWallet(db, userId));
+  }
   const db = getDb();
   const cfg = getCreditConfig();
   return tx(db, () => {
@@ -839,6 +844,75 @@ export function reserveCredits(params: {
     };
   }
 
+  // Internal entitlements bypass normal credit deductions entirely.
+  if (isCreditExempt(params.userId)) {
+    const nowIso = now();
+    return tx(db, () => {
+      const existing = db
+        .prepare("SELECT * FROM credit_reservations WHERE idempotency_key = ?")
+        .get(key) as ReservationRow | undefined;
+      if (existing) {
+        if (existing.user_id !== params.userId) {
+          return {
+            ok: false as const,
+            error: "invalid_amount" as const,
+            message: "This idempotency key belongs to another account.",
+            required: amount,
+            available: 999999,
+            shortfall: 0,
+            balances: { daily: 0, subscription: 0, purchased: 0, total: 999999 },
+            nextRefresh: null,
+          };
+        }
+        return {
+          ok: true as const,
+          reservation: existing,
+          balances: { daily: 0, subscription: 0, purchased: 0, total: 999999 },
+          nextRefresh: null,
+          idempotent: true,
+        };
+      }
+      const reservationId = uid();
+      const ttlMinutes = params.ttlMinutes ?? 180;
+      const expiresAt = new Date(new Date(nowIso).getTime() + ttlMinutes * 60_000).toISOString();
+      db.prepare(
+        `INSERT INTO credit_reservations
+          (id, user_id, project_id, clip_id, analysis_id, amount, captured_amount, released_amount, status, feature, description, breakdown, meta, idempotency_key, created_at, updated_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, 0, 'reserved', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        reservationId,
+        params.userId,
+        params.projectId ?? null,
+        params.clipId ?? null,
+        params.analysisId ?? null,
+        amount,
+        params.feature ?? "generation",
+        params.description,
+        JSON.stringify({ allocation: {}, exempt: true }),
+        JSON.stringify({ ...(params.meta ?? {}), exempt: true }),
+        key,
+        nowIso,
+        nowIso,
+        expiresAt,
+      );
+      for (const hold of holds) {
+        if (hold.clipId) {
+          db.prepare(
+            "INSERT OR REPLACE INTO credit_clip_holds (clip_id, user_id, reservation_id, amount, split, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?)",
+          ).run(hold.clipId, params.userId, reservationId, hold.amount, JSON.stringify({}), nowIso, nowIso);
+        }
+      }
+      const reservation = db.prepare("SELECT * FROM credit_reservations WHERE id = ?").get(reservationId) as ReservationRow;
+      return {
+        ok: true as const,
+        reservation,
+        balances: { daily: 0, subscription: 0, purchased: 0, total: 999999 },
+        nextRefresh: null,
+        idempotent: false,
+      };
+    });
+  }
+
   const nowIso = now();
   refreshUserCredits(params.userId, nowIso);
   const refreshInfo = getNextRefresh(params.userId, nowIso);
@@ -1059,6 +1133,13 @@ function settleReservationTx(
   if (r.status === "captured" || r.status === "released") {
     return { captured: Number(r.captured_amount), refunded: Number(r.released_amount), reservation: r };
   }
+  if (isCreditExempt(r.user_id)) {
+    db.prepare(
+      "UPDATE credit_reservations SET captured_amount = 0, released_amount = 0, status = 'captured', updated_at = ? WHERE id = ?",
+    ).run(nowIso, r.id);
+    db.prepare("UPDATE credit_transactions SET status = 'completed' WHERE reservation_id = ? AND type = 'reserve'").run(r.id);
+    return { captured: 0, refunded: 0, reservation: { ...r, status: "captured" } };
+  }
   const remaining = Math.max(0, Number(r.amount) - Number(r.captured_amount) - Number(r.released_amount));
   const captured = Math.min(remaining, Math.max(0, Math.round(Number(capturedAmount) || 0)));
   const refund = remaining - captured;
@@ -1127,6 +1208,14 @@ export function settleClipHold(clipId: string, success: boolean, reason?: string
       | ReservationRow
       | undefined;
     if (!r) return { settled: false as const };
+    if (isCreditExempt(hold.user_id)) {
+      db.prepare("UPDATE credit_clip_holds SET status = ?, updated_at = ? WHERE clip_id = ?").run(
+        success ? "captured" : "released",
+        nowIso,
+        clipId,
+      );
+      return { settled: true as const, success };
+    }
     let split: Partial<Record<CreditSource, number>> = {};
     try {
       split = JSON.parse(hold.split) as Partial<Record<CreditSource, number>>;
@@ -1816,6 +1905,7 @@ export function refreshAllFreeUsers() {
 
 /** Lightweight read used by auth to show the live wallet balance. */
 export function creditBalanceFor(userId: string): number {
+  if (isCreditExempt(userId)) return 999999;
   try {
     refreshUserCredits(userId);
     const db = getDb();

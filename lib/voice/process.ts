@@ -1,7 +1,7 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb, now, uid } from "../db";
-import { config, planFor } from "../config";
 import { extractAudio, probe } from "../ffmpeg";
 import { getWalletSummary, releaseReservation, settleReservation, reserveCredits } from "../credits";
 import { ensureParent, exists, keys, resolveKey, workPath } from "../storage";
@@ -75,6 +75,14 @@ type SynthOutcome = {
   duration: number;
 };
 
+function speechCacheHash(params: { providerId: string; voiceId: string; text: string; language: string; style: string; speed: number }): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ p: params.providerId, v: params.voiceId, t: params.text, l: params.language, s: params.style, sp: params.speed }))
+    .digest("hex")
+    .slice(0, 40);
+}
+
 async function synthesizeToFile(params: {
   providerId: string;
   voiceId: string;
@@ -86,18 +94,48 @@ async function synthesizeToFile(params: {
 }): Promise<SynthOutcome> {
   const cfg = getVoiceoverConfig();
   const provider = resolveProvider(params.providerId, cfg);
-  const result = await provider.generateSpeech(
-    { text: params.text, voiceId: params.voiceId, language: params.language, style: params.style, speed: params.speed },
-    cfg,
-  );
+  const hash = speechCacheHash(params);
+  const cacheKey = keys.speechCache(hash);
+  const cacheAbs = resolveKey(cacheKey);
+  let result: SpeechResult;
+  // TTS result cache: reuse audio for an identical request.
+  if (fs.existsSync(cacheAbs)) {
+    const audio = fs.readFileSync(cacheAbs);
+    result = {
+      audio,
+      mime: "audio/mpeg",
+      provider: provider.id,
+      voiceId: params.voiceId,
+      characters: params.text.length,
+      estimatedCostUsd: 0,
+    };
+  } else {
+    // Retry with exponential backoff on transient provider failures.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        result = await provider.generateSpeech(
+          { text: params.text, voiceId: params.voiceId, language: params.language, style: params.style, speed: params.speed },
+          cfg,
+        );
+        break;
+      } catch (e) {
+        const status = (e as { status?: number })?.status ?? 0;
+        const retryable = status === 429 || status >= 500 || status === 0;
+        if (!retryable || attempt === 2) throw e;
+        await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
+      }
+    }
+    ensureParent(cacheAbs);
+    fs.writeFileSync(cacheAbs, result!.audio);
+  }
   ensureParent(params.outFile);
-  fs.writeFileSync(params.outFile, result.audio);
+  fs.writeFileSync(params.outFile, result!.audio);
   let duration = await audioDuration(params.outFile);
   if (!duration || duration <= 0) {
     // Fallback estimate for formats whose duration ffprobe cannot read.
     duration = Math.max(1, scriptStats(params.text, params.speed).estimatedSeconds);
   }
-  return { result, file: params.outFile, duration };
+  return { result: result!, file: params.outFile, duration };
 }
 
 /** Generates speech for one text block, splitting at sentence boundaries when very long. */
@@ -164,19 +202,11 @@ async function prepareDub(
     sourceDuration = clipRow.duration || (await probe(clipVideo)).duration;
   } else if (project?.original_video_key && fs.existsSync(resolveKey(project.original_video_key))) {
     sourcePath = resolveKey(project.original_video_key);
-    sourceDuration =
-      clipRow && clipRow.video_key && fs.existsSync(resolveKey(clipRow.video_key))
-        ? clipRow.duration
-        : Math.max(1, Number(project.duration) || (await probe(sourcePath)).duration);
-  } else if (clipRow) {
+    sourceDuration = Math.max(1, Number(project.duration) || (await probe(sourcePath)).duration);
+  } else if (clipRow && project?.original_video_key && fs.existsSync(resolveKey(project.original_video_key))) {
     // Clip video not rendered yet: use the source project range.
-    const cl = db.prepare("SELECT * FROM clips WHERE id = ?").get(clipRow.id) as
-      | { start_time: number; end_time: number; duration: number }
-      | undefined;
-    if (project?.original_video_key && fs.existsSync(resolveKey(project.original_video_key))) {
-      sourcePath = resolveKey(project.original_video_key);
-      sourceDuration = cl?.duration || clipRow.duration;
-    }
+    sourcePath = resolveKey(project.original_video_key);
+    sourceDuration = clipRow.duration || Math.max(1, Number(project.duration) || 0);
   }
   if (!sourcePath) throw new Error("The selected video file is not available. Upload or render it first.");
 
@@ -440,6 +470,25 @@ export async function processVoiceoverJob(jobId: string): Promise<void> {
       finalAudioPath = joined;
       finalAudioSeconds = await audioDuration(joined);
       if (!finalAudioSeconds) finalAudioSeconds = totalSeconds;
+    }
+
+    // Optional background music mix.
+    const musicKey = (settings as { musicKey?: string }).musicKey;
+    const musicVolume = (settings as { musicVolume?: number }).musicVolume;
+    if (musicKey && exists(musicKey)) {
+      onStage("Mixing background music", 93);
+      const musicPath = resolveKey(musicKey);
+      const withMusic = path.join(workDir, "with-music.mp3");
+      const { mixMusicIntoAudio } = await import("./audio");
+      await mixMusicIntoAudio({
+        voicePath: finalAudioPath as string,
+        musicPath,
+        out: withMusic,
+        totalDuration: finalAudioSeconds || totalSeconds || 1,
+        musicVolume: musicVolume ?? 0.18,
+      });
+      finalAudioPath = withMusic;
+      finalAudioSeconds = await audioDuration(withMusic);
     }
 
     onStage("Saving audio", 95);
@@ -747,4 +796,3 @@ export function walletAfter(userId: string) {
   return getWalletSummary(userId).available;
 }
 
-export { planFor, config };

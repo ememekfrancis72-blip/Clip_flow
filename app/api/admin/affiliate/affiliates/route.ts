@@ -1,13 +1,14 @@
 import { getCurrentUser } from "@/lib/auth";
+import { canAccessAdmin } from "@/lib/entitlements";
 import { fail, isSameOrigin, json } from "@/lib/api";
-import { audit, isAdmin } from "@/lib/affiliate";
+import { audit } from "@/lib/affiliate";
 import { getDb, now } from "@/lib/db";
 
 export async function PATCH(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
-  if (!isAdmin({ id: user.id, email: user.email })) return fail("Admin access required.", 403);
+  if (!canAccessAdmin(user.id)) return fail("Admin access required.", 403);
 
   const body = (await req.json().catch(() => ({}))) as { userId?: string; status?: string };
   const userId = String(body.userId || "");

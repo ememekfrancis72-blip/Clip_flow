@@ -19,6 +19,7 @@
     "postinstall": "bash scripts/setup-binaries.sh",
     "setup:binaries": "bash scripts/setup-binaries.sh",
     "db:init": "node scripts/init-db.mjs",
+    "provision:founder": "node scripts/provision-founder.mjs",
     "worker": "node scripts/worker.mjs",
     "worker:secret": "node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\"",
     "test:ai": "tsc -p tsconfig.eval.json && node .eval/tests/ai/agent.test.js && node .eval/tests/ai/llm.test.js && node .eval/tests/ai/range.test.js",

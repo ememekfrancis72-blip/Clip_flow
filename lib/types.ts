@@ -162,5 +162,6 @@ export type UserRow = {
   avatar_url: string;
   email_verified: number;
   plan: string;
+  role: string;
   created_at: string;
 };

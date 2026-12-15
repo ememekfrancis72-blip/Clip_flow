@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
-import { isAdmin } from "@/lib/affiliate";
+import { canAccessAdmin, hasPermission } from "@/lib/entitlements";
 import {
   adminAdjustCredits,
   deleteCreditPackage,
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
-  if (!isAdmin({ id: user.id, email: user.email })) return fail("Admin access required.", 403);
+  if (!canAccessAdmin(user.id)) return fail("Admin access required.", 403);
   return json(getAdminCreditOverview());
 }
 
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
-  if (!isAdmin({ id: user.id, email: user.email })) return fail("Admin access required.", 403);
+  if (!canAccessAdmin(user.id)) return fail("Admin access required.", 403);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.action !== "string") return fail("Invalid request body.");
 
@@ -34,6 +34,8 @@ export async function POST(req: Request) {
     const settings = updateCreditConfig(patch, user.id);
     return json({ ok: true, settings });
   }
+  if (body.action === "adjust" && !hasPermission(user.id, "admin.credits.adjust")) return fail("Permission denied.", 403);
+  if ((body.action === "save_settings" || body.action === "save_package" || body.action === "delete_package") && !hasPermission(user.id, "admin.settings.manage")) return fail("Permission denied.", 403);
   if (body.action === "adjust") {
     const targetUserId = String(body.userId ?? "").trim();
     const source = String(body.source ?? "") as CreditSource;

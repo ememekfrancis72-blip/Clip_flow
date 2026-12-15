@@ -102,6 +102,8 @@ export type VoiceoverSettings = {
   speechVolume?: number;
   keepOriginal?: boolean;
   ducking?: boolean;
+  musicKey?: string;
+  musicVolume?: number;
   sourceType?: "clip" | "project" | "none";
   reuseExistingTranscript?: boolean;
   contextUsed?: string[];
@@ -320,10 +322,6 @@ const PRESET_INSTRUCTIONS: Record<string, string> = {
   suspense: "Write suspenseful storytelling narration that builds tension and resolves it.",
 };
 
-export function presetsForClient() {
-  return Object.entries(PRESET_INSTRUCTIONS).map(([id, hint]) => ({ id, hint }));
-}
-
 export async function generateNarratorScript(params: {
   topic: string;
   tone?: string;
@@ -448,9 +446,6 @@ export function buildVideoContext(params: { userId: string; projectId?: string |
     }
   }
 
-  if (!clipRow?.transcript?.trim() && !parts.some((p) => p.startsWith("Video transcript")) && !clipRow) {
-    throw new VoiceError("Choose a video or clip with a transcript so the explainer has real context to work from.", 400, "no_context");
-  }
   if (!parts.some((p) => p.startsWith("Video transcript") || p.startsWith("Clip transcript"))) {
     throw new VoiceError(
       "This video has no transcript yet. Add or generate a transcript first, then try Video Explainer again. I will not guess what the video shows.",
@@ -719,7 +714,6 @@ export type CreateVoiceoverInput = {
   speed?: number;
   settings?: VoiceoverSettings;
   idempotencyKey?: string | null;
-  modeDup?: never;
 };
 
 /**

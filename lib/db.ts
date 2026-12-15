@@ -5,6 +5,11 @@ import crypto from "node:crypto";
 
 const DB_PATH = path.resolve(process.env.DATABASE_PATH || "data/clipflow.db");
 
+// Defined before init() so schema seed code can never hit the temporal dead
+// zone if the database is first opened while this module is still loading.
+export const now = () => new Date().toISOString();
+export const uid = () => crypto.randomUUID();
+
 declare global {
   var __clipflowDb: DatabaseSync | undefined;
 }
@@ -676,6 +681,7 @@ function init(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_voiceover_segments_vo ON voiceover_segments(voiceover_id, idx);
   `);
   migrate(db);
+  initAdminTables(db);
   return db;
 }
 
@@ -726,13 +732,120 @@ function migrate(db: DatabaseSync) {
   }
 }
 
+function initAdminTables(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS internal_access (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'internal_tester',
+      granted_by TEXT,
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      revoked_at TEXT,
+      reason TEXT NOT NULL DEFAULT '',
+      UNIQUE (user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_internal_access_user ON internal_access(user_id);
+
+    CREATE TABLE IF NOT EXISTS internal_invitations (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'internal_tester',
+      invited_by TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      accepted_at TEXT,
+      accepted_user_id TEXT,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_internal_invitations_email ON internal_invitations(email);
+
+    CREATE TABLE IF NOT EXISTS feature_flags (
+      key TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 0,
+      allowed_roles TEXT NOT NULL DEFAULT '[]',
+      beta INTEGER NOT NULL DEFAULT 0,
+      updated_by TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS internal_usage_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      feature TEXT NOT NULL,
+      project_id TEXT,
+      clip_id TEXT,
+      video_duration REAL,
+      output_quality TEXT,
+      provider TEXT,
+      processing_time_ms INTEGER,
+      estimated_credit_cost INTEGER,
+      estimated_provider_cost REAL,
+      success INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_internal_usage_user ON internal_usage_logs(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_user_id TEXT,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id TEXT,
+      detail TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS role_permissions (
+      role TEXT NOT NULL,
+      permission TEXT NOT NULL,
+      allowed INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (role, permission)
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_by TEXT,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  // Seed default feature flags.
+  const flags = [
+    ["voiceover_beta", "AI Voiceover Beta", "AI voiceover and dubbing features", 1, JSON.stringify(["founder", "internal_tester"]), 1],
+    ["dubbing_beta", "AI Dubbing Beta", "AI dubbing features", 1, JSON.stringify(["founder", "internal_tester"]), 1],
+    ["smart_reframe_advanced", "Advanced Smart Reframe", "Advanced reframe options", 0, JSON.stringify(["founder"]), 1],
+    ["premium_export_beta", "Premium Export Beta", "Premium export options", 0, JSON.stringify(["founder"]), 1],
+    ["experimental_models", "Experimental AI Models", "Experimental AI models", 0, JSON.stringify(["founder"]), 1],
+  ];
+  const insertFlag = db.prepare(
+    "INSERT OR IGNORE INTO feature_flags (key, name, description, enabled, allowed_roles, beta, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const [k, n, d, e, r, b] of flags) {
+    insertFlag.run(k, n, d, e, r, b, now());
+  }
+  // Seed platform settings.
+  const settings = [
+    ["internal_team_limit", "5"],
+    ["maintenance_mode", "false"],
+  ];
+  const insertSetting = db.prepare(
+    "INSERT OR IGNORE INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)",
+  );
+  for (const [k, v] of settings) {
+    insertSetting.run(k, v, now());
+  }
+}
+
 export function getDb(): DatabaseSync {
   if (!globalThis.__clipflowDb) globalThis.__clipflowDb = init();
   return globalThis.__clipflowDb;
 }
-
-export const now = () => new Date().toISOString();
-export const uid = () => crypto.randomUUID();
 
 export function toBool(v: unknown) {
   return v === 1 || v === true;

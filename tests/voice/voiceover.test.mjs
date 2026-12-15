@@ -317,6 +317,41 @@ try {
       check("timeline render", false, "no job id");
     }
   }
+
+  // 9. Caption export (SRT).
+  if (narId) {
+    const cap = await fetch(`${base}/api/voiceovers/${narId}/captions?format=srt`, { headers: { Cookie: cookie } });
+    const capText = await cap.text();
+    check("caption srt export", cap.ok && capText.includes("-->"), `${cap.status} ${capText.slice(0, 40)}`);
+  }
+
+  // 10. SSE progress stream returns completed state.
+  if (narId) {
+    const evRes = await fetch(`${base}/api/voiceovers/${narId}/events`, { headers: { Cookie: cookie } });
+    const reader = evRes.body.getReader();
+    const { value } = await reader.read();
+    const chunk = new TextDecoder().decode(value || new Uint8Array());
+    reader.cancel();
+    check("events stream", evRes.ok && chunk.includes("data:"), `${evRes.status}`);
+  }
+
+  // 11. Voice preview caching.
+  const prev1 = await jreq("/api/voice/preview?provider=fake&voiceId=fake-default", {}, cookie);
+  const prev2 = await jreq("/api/voice/preview?provider=fake&voiceId=fake-default", {}, cookie);
+  check("voice preview cached", prev1.status === 200 && prev2.status === 200 && prev2.data.cached === true, `cached=${prev2.data?.cached}`);
+
+  // 12. Batch creation.
+  const batch = await jreq("/api/voiceovers/batch", {
+    method: "POST",
+    headers: { origin: base, Cookie: cookie },
+    body: JSON.stringify({
+      items: [
+        { mode: "narrator", script: "Batch one.", provider: "fake", voiceId: "fake-default", language: "en" },
+        { mode: "narrator", script: "Batch two.", provider: "fake", voiceId: "fake-default", language: "en" },
+      ],
+    }),
+  }, cookie);
+  check("batch create", batch.status === 201 && batch.data?.queued === 2, `queued=${batch.data?.queued}`);
 } finally {
   db?.close();
   server.kill("SIGTERM");

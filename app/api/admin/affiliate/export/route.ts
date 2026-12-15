@@ -1,11 +1,12 @@
 import { getCurrentUser } from "@/lib/auth";
+import { canAccessAdmin } from "@/lib/entitlements";
 import { fail } from "@/lib/api";
-import { exportAffiliateCsv, isAdmin } from "@/lib/affiliate";
+import { exportAffiliateCsv } from "@/lib/affiliate";
 
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
-  if (!isAdmin({ id: user.id, email: user.email })) return fail("Admin access required.", 403);
+  if (!canAccessAdmin(user.id)) return fail("Admin access required.", 403);
   const csv = exportAffiliateCsv();
   return new Response(csv, {
     status: 200,

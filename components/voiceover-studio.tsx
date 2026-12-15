@@ -157,6 +157,10 @@ export function VoiceoverStudio(props: {
   const [speechVolume, setSpeechVolume] = useState(1);
   const [keepOriginal, setKeepOriginal] = useState(true);
   const [ducking, setDucking] = useState(false);
+  const [musicKey, setMusicKey] = useState<string | null>(null);
+  const [musicVolume, setMusicVolume] = useState(0.18);
+  const [musicUploading, setMusicUploading] = useState(false);
+  const [musicName, setMusicName] = useState<string | null>(null);
 
   const [providers, setProviders] = useState<ProviderGroup[]>([]);
   const [providerSummary, setProviderSummary] = useState<{ configured: string[]; defaultProvider: string } | null>(null);
@@ -334,6 +338,8 @@ export function VoiceoverStudio(props: {
           speechVolume,
           keepOriginal,
           ducking,
+          musicKey: musicKey ?? undefined,
+          musicVolume,
         },
       };
       if (mode === "dub") body.language = dubTarget;
@@ -467,9 +473,22 @@ export function VoiceoverStudio(props: {
     }
   }
 
-  async function handleDeleteSegAudio(seg: Segment) {
-    // No-op placeholder: regeneration covers replacement.
-    void seg;
+  async function uploadMusic(file: File) {
+    setMusicUploading(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/voice/music", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Music upload failed.");
+      setMusicKey(json.key);
+      setMusicName(file.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Music upload failed.");
+    } finally {
+      setMusicUploading(false);
+    }
   }
 
   async function addToTimeline() {
@@ -492,6 +511,11 @@ export function VoiceoverStudio(props: {
     const res = await fetch(`/api/voice/audio-url?key=${encodeURIComponent(voiceover.audio_key)}`);
     const j = await res.json();
     if (j.url) window.open(j.url, "_blank");
+  }
+
+  function downloadCaptions() {
+    if (!voiceover?.id) return;
+    window.open(`/api/voiceovers/${voiceover.id}/captions?format=srt`, "_blank");
   }
 
   async function exportDubbed() {
@@ -689,6 +713,40 @@ export function VoiceoverStudio(props: {
                 <input type="range" min={0.5} max={2} step={0.05} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="mt-2 w-full" />
               </label>
             </div>
+            <div className="space-y-2 rounded-lg border border-white/10 p-2">
+              <div className="flex items-center justify-between text-xs text-muted">
+                <span>Background music (optional)</span>
+                {musicKey && (
+                  <button
+                    type="button"
+                    onClick={() => { setMusicKey(null); setMusicName(null); }}
+                    className="text-red-300 hover:text-red-200"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex-1 cursor-pointer rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-muted hover:border-white/20">
+                  {musicUploading ? "Uploading…" : musicName ? musicName : "Choose music file"}
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    className="hidden"
+                    disabled={musicUploading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void uploadMusic(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+              <label className="text-xs text-muted">
+                Music volume: {musicVolume.toFixed(2)}
+                <input type="range" min={0} max={1} step={0.01} value={musicVolume} onChange={(e) => setMusicVolume(Number(e.target.value))} className="mt-1 w-full" disabled={!musicKey} />
+              </label>
+            </div>
             <input className="w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
 
@@ -831,6 +889,9 @@ export function VoiceoverStudio(props: {
                 </button>
                 <button onClick={downloadAudio} className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-xs">
                   <Download className="h-3.5 w-3.5" /> Download
+                </button>
+                <button onClick={downloadCaptions} className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-xs">
+                  <Download className="h-3.5 w-3.5" /> Captions
                 </button>
                 {onAddToTimeline && (
                   <button onClick={addToTimeline} className="flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white">

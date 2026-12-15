@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { startInlineWorker } from "@/lib/queue";
-import { ensureAffiliate, isAdmin } from "@/lib/affiliate";
+import { ensureAffiliate } from "@/lib/affiliate";
+import { canAccessAdmin } from "@/lib/entitlements";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
@@ -12,7 +13,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <DashboardShell
-      admin={isAdmin({ id: user.id, email: user.email })}
+      admin={canAccessAdmin(user.id)}
       user={{
         name: user.name,
         email: user.email,

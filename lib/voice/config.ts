@@ -82,18 +82,6 @@ export const VOICE_STYLES: Array<{ id: VoiceStyleId; label: string; hint: string
   { id: "documentary", label: "Documentary narrator", hint: "Measured and cinematic" },
 ];
 
-export const SCRIPT_PRESETS = [
-  { id: "engage", label: "Engaging introduction" },
-  { id: "explain_video", label: "Explain what happens in this video" },
-  { id: "shorts", label: "YouTube Shorts narration" },
-  { id: "entertaining", label: "Entertaining narration" },
-  { id: "documentary", label: "Documentary-style narration" },
-  { id: "conversational", label: "Natural and conversational" },
-  { id: "product", label: "Professional product explanation" },
-  { id: "educational", label: "Educational narration" },
-  { id: "suspense", label: "Suspenseful storytelling" },
-] as const;
-
 export const EXPLAINER_STYLES = [
   "storytelling",
   "documentary",

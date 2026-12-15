@@ -2,6 +2,7 @@ import { fail, isSameOrigin, json } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { planFor, type PlanId } from "@/lib/config";
 import { createVoiceover } from "@/lib/voice/core";
+import { rateLimit, clientIp } from "@/lib/rate-limit";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -17,6 +18,8 @@ export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
+  const rl = rateLimit(`voiceover-create:${user.id}:${clientIp(req)}`, 20, 60_000);
+  if (!rl.ok) return fail("Too many generation requests. Try again shortly.", 429);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return fail("Invalid request body.");
   const plan = planFor(user.plan as PlanId);

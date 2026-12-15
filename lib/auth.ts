@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { getDb, now, uid } from "./db";
 import { planFor } from "./config";
+import { effectivePlan, getRole, internalEntitlement } from "./entitlements";
 import {
   addCredits,
   creditBalanceFor,
@@ -72,17 +73,21 @@ export type SessionUser = {
   name: string;
   avatarUrl: string;
   plan: string;
+  role: string;
   credits: number;
   renewalDate: string | null;
 };
 
 function publicUser(row: UserRow): SessionUser {
+  const ent = internalEntitlement(row.id);
+  const plan = ent.active && ent.premium ? "premium" : row.plan;
   return {
     id: row.id,
     email: row.email,
     name: row.name,
     avatarUrl: row.avatar_url || "",
-    plan: row.plan,
+    plan,
+    role: getRole(row.id),
     credits: 0,
     renewalDate: null,
   };

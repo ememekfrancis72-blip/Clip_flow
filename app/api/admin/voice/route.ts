@@ -1,13 +1,14 @@
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/affiliate";
+import { canAccessAdmin } from "@/lib/entitlements";
+import {} from "@/lib/affiliate";
 import { getVoiceoverConfig, updateVoiceoverConfig } from "@/lib/voice/config";
 import { providerStatusSummary, monthlyVoiceUsage } from "@/lib/voice/core";
 import { allProviders } from "@/lib/voice/providers";
 
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin({ id: user.id, email: user.email })) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!user || !canAccessAdmin(user.id)) return Response.json({ error: "Forbidden" }, { status: 403 });
   const db = (await import("@/lib/db")).getDb();
   const config = getVoiceoverConfig();
   const summary = providerStatusSummary();
@@ -31,7 +32,7 @@ export async function GET() {
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
   const user = await getCurrentUser();
-  if (!user || !isAdmin({ id: user.id, email: user.email })) return fail("Forbidden", 403);
+  if (!user || !canAccessAdmin(user.id)) return fail("Forbidden", 403);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return fail("Invalid request body.");
   const action = String(body.action ?? "save_settings");

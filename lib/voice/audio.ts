@@ -149,6 +149,35 @@ export async function mixOriginalWithVoice(params: {
   );
 }
 
+/**
+ * Mixes a background music track into an existing audio file. Music loops to
+ * cover the full duration and is faded in/out. Voice (first input) stays on top.
+ */
+export async function mixMusicIntoAudio(params: {
+  voicePath: string;
+  musicPath: string;
+  out: string;
+  totalDuration: number;
+  musicVolume?: number;
+  voiceVolume?: number;
+  ducking?: boolean;
+}) {
+  ensureParent(params.out);
+  const total = Math.max(0.5, params.totalDuration);
+  const mv = Math.max(0, Math.min(1, params.musicVolume ?? 0.18));
+  const vv = Math.max(0, Math.min(2, params.voiceVolume ?? 1));
+  const inputs = ["-i", params.voicePath, "-stream_loop", "-1", "-i", params.musicPath];
+  const filter =
+    `[0:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,volume=${vv.toFixed(2)}[voice];` +
+    `[1:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,volume=${mv.toFixed(2)},afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0, total - 1).toFixed(2)}:d=1[music];` +
+    `[voice][music]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.98[out]`;
+  await run(
+    ffmpegPath(),
+    ["-y", ...inputs, "-filter_complex", filter, "-map", "[out]", "-t", total.toFixed(3), "-c:a", "libmp3lame", "-b:a", "192k", params.out],
+    { label: "Music mix", timeoutMs: 15 * 60_000 },
+  );
+}
+
 /** Muxes a video with an audio track without re-encoding video (no lip-sync claim). */
 export async function muxVideoWithAudio(videoPath: string, audioPath: string, out: string, opts: { reencodeAudio?: boolean } = {}) {
   ensureParent(out);
