@@ -1,6 +1,7 @@
 node_modules
 .next
 .eval
+.eval-affiliate
 artifacts
 out
 dist

@@ -7,6 +7,7 @@ import {
   Clapperboard,
   CreditCard,
   FolderOpen,
+  HandCoins,
   HelpCircle,
   Home,
   LayoutTemplate,
@@ -14,6 +15,7 @@ import {
   Menu,
   Plus,
   Settings,
+  ShieldCheck,
   Sparkles,
   X,
   Film,
@@ -34,6 +36,7 @@ const LINKS = [
   { href: "/dashboard/create", label: "Create Clips", icon: Plus },
   { href: "/dashboard/projects", label: "My Projects", icon: FolderOpen },
   { href: "/dashboard/clips", label: "All Clips", icon: Film },
+  { href: "/dashboard/affiliate", label: "Affiliate", icon: HandCoins },
   { href: "/dashboard/templates", label: "Brand Templates", icon: LayoutTemplate },
   { href: "/dashboard/subscription", label: "Subscription", icon: CreditCard },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
@@ -67,7 +70,7 @@ function Avatar({ user, size = 32 }: { user: User; size?: number }) {
   );
 }
 
-export function DashboardShell({ user, children }: { user: User; children: ReactNode }) {
+export function DashboardShell({ user, admin, children }: { user: User; admin?: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -115,6 +118,19 @@ export function DashboardShell({ user, children }: { user: User; children: React
           {link.label}
         </Link>
       ))}
+      {admin && (
+        <Link
+          href="/dashboard/admin/affiliate"
+          onClick={() => {
+            setOpen(false);
+            setMenuOpen(null);
+          }}
+          className={cx("sidebar-link", isActive("/dashboard/admin/affiliate") && "sidebar-link-active")}
+        >
+          <ShieldCheck size={17} strokeWidth={2} />
+          Affiliate admin
+        </Link>
+      )}
     </nav>
   );
 

@@ -1,8 +1,15 @@
+import { cookies } from "next/headers";
 import { getDb, now, uid } from "@/lib/db";
 import { ensureSubscription, hashPassword, setSessionCookie } from "@/lib/auth";
 import { DEFAULT_SETTINGS, saveUserSettings } from "@/lib/settings";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import {
+  REFERRAL_COOKIE,
+  attributeSignup,
+  clientIpHash,
+  ensureAffiliate,
+} from "@/lib/affiliate";
 
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
@@ -41,10 +48,13 @@ export async function POST(req: Request) {
 
   const id = uid();
   db.prepare(
-    "INSERT INTO users (id, email, name, password_hash, plan, created_at) VALUES (?, ?, ?, ?, 'free', ?)",
-  ).run(id, email, name || email.split("@")[0], hashPassword(password), now());
+    "INSERT INTO users (id, email, name, password_hash, plan, signup_ip_hash, created_at) VALUES (?, ?, ?, ?, 'free', ?, ?)",
+  ).run(id, email, name || email.split("@")[0], hashPassword(password), clientIpHash(req), now());
   ensureSubscription(id);
   saveUserSettings(id, { ...DEFAULT_SETTINGS });
+  ensureAffiliate(id);
+  const refCode = (await cookies()).get(REFERRAL_COOKIE)?.value;
+  if (refCode) attributeSignup(id, refCode, req);
   await setSessionCookie(id);
 
   return json({ user: { id, email, name: name || email.split("@")[0], plan: "free" } }, 201);

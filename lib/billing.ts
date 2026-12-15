@@ -3,6 +3,7 @@ import { config, planFor } from "./config";
 import { ensureSubscription } from "./auth";
 import { getDb, now, uid } from "./db";
 import { proCharge } from "./pricing";
+import { recordPaymentCommission } from "./affiliate";
 
 /**
  * Paystack billing: initialise a transaction, verify it, and apply the
@@ -232,6 +233,18 @@ export function applyPaidPayment(reference: string, channel = ""): AppliedPaymen
       );
     }
     db.exec("COMMIT");
+    // Commission is only created after the payment itself is committed, and
+    // its UNIQUE payment_reference makes this safe to repeat on webhook retries.
+    try {
+      recordPaymentCommission({
+        userId: payment.user_id,
+        reference,
+        amountMinor: payment.amount,
+        currency: payment.currency,
+      });
+    } catch (error) {
+      console.error("[affiliate] commission failed for payment", reference, error);
+    }
     return { applied: true, plan: plan.id, credits: balance };
   } catch (error) {
     db.exec("ROLLBACK");

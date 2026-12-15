@@ -8,12 +8,18 @@ import { Spinner } from "./ui";
 
 export function GoogleButton({
   next,
+  referralCode,
   label = "Continue with Google",
 }: {
   next?: string;
+  referralCode?: string;
   label?: string;
 }) {
-  const href = `/api/auth/google${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+  const params = new URLSearchParams();
+  if (next) params.set("next", next);
+  if (referralCode) params.set("ref", referralCode);
+  const query = params.toString();
+  const href = `/api/auth/google${query ? `?${query}` : ""}`;
   return (
     <a href={href} className="btn btn-secondary w-full gap-2.5 font-semibold" data-testid="google-signin">
       <svg width="17" height="17" viewBox="0 0 18 18" aria-hidden>
@@ -42,11 +48,13 @@ export function GoogleButton({
 export function AuthForm({
   mode,
   next,
+  referralCode,
   error,
   googleEnabled,
 }: {
   mode: "login" | "signup";
   next?: string;
+  referralCode?: string;
   error?: string | null;
   googleEnabled: boolean;
 }) {
@@ -84,7 +92,7 @@ export function AuthForm({
 
   return (
     <div className="space-y-4">
-      <GoogleButton next={next} />
+      <GoogleButton next={next} referralCode={referralCode} />
       {!googleEnabled && (
         <p className="text-center text-[0.7rem] leading-relaxed text-muted">
           Google sign-in becomes available as soon as the server has its OAuth credentials.

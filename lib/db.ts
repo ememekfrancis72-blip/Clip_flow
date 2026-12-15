@@ -285,6 +285,135 @@ function init(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_reframe_clip ON reframe_analyses(clip_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_jobs_user ON processing_jobs(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_clips_user_status ON clips(user_id, status, created_at DESC);
+
+    -- Referral & affiliate programme -----------------------------------------
+    CREATE TABLE IF NOT EXISTS affiliates (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      referral_code TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS referral_codes (
+      code TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS referral_visits (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      affiliate_user_id TEXT,
+      ip_hash TEXT,
+      user_agent TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_referral_visits_code ON referral_visits(code, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS referral_attributions (
+      id TEXT PRIMARY KEY,
+      referred_user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      affiliate_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      ip_hash TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      expires_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_attr_affiliate ON referral_attributions(affiliate_user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS referral_conversions (
+      id TEXT PRIMARY KEY,
+      attribution_id TEXT REFERENCES referral_attributions(id) ON DELETE SET NULL,
+      affiliate_user_id TEXT,
+      referred_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      payment_reference TEXT NOT NULL,
+      event TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_conversions_affiliate ON referral_conversions(affiliate_user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS affiliate_commissions (
+      id TEXT PRIMARY KEY,
+      affiliate_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      referred_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      payment_reference TEXT NOT NULL UNIQUE,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      rate_bps INTEGER NOT NULL DEFAULT 0,
+      kind TEXT NOT NULL DEFAULT 'recurring',
+      status TEXT NOT NULL DEFAULT 'pending',
+      flagged_reason TEXT,
+      available_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      reversed_at TEXT,
+      reversal_reason TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_commissions_affiliate ON affiliate_commissions(affiliate_user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_commissions_status ON affiliate_commissions(status, available_at);
+
+    CREATE TABLE IF NOT EXISTS affiliate_wallets (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      currency TEXT NOT NULL,
+      pending_minor INTEGER NOT NULL DEFAULT 0,
+      available_minor INTEGER NOT NULL DEFAULT 0,
+      total_earned_minor INTEGER NOT NULL DEFAULT 0,
+      reversed_minor INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, currency)
+    );
+
+    CREATE TABLE IF NOT EXISTS affiliate_transactions (
+      id TEXT PRIMARY KEY,
+      affiliate_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      available_delta_minor INTEGER NOT NULL DEFAULT 0,
+      pending_delta_minor INTEGER NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL,
+      reference TEXT,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_affiliate_tx_user ON affiliate_transactions(affiliate_user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS affiliate_withdrawals (
+      id TEXT PRIMARY KEY,
+      affiliate_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      method TEXT NOT NULL,
+      destination TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reason TEXT,
+      payout_reference TEXT,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      reviewed_by TEXT,
+      paid_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_withdrawals_user ON affiliate_withdrawals(affiliate_user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON affiliate_withdrawals(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS affiliate_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS affiliate_audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_user_id TEXT,
+      action TEXT NOT NULL,
+      target TEXT,
+      detail TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
   `);
   migrate(db);
   return db;
@@ -315,6 +444,8 @@ function migrate(db: DatabaseSync) {
     users: [
       ["avatar_url", "TEXT NOT NULL DEFAULT ''"],
       ["email_verified", "INTEGER NOT NULL DEFAULT 0"],
+      ["role", "TEXT NOT NULL DEFAULT 'user'"],
+      ["signup_ip_hash", "TEXT NOT NULL DEFAULT ''"],
     ],
   };
   for (const [table, columns] of Object.entries(tables)) {

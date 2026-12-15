@@ -3,6 +3,7 @@ import { config } from "@/lib/config";
 import { applyPaidPayment, getPayment, paystackEnabled } from "@/lib/billing";
 import { getDb, now, uid } from "@/lib/db";
 import { fail, json } from "@/lib/api";
+import { reverseCommissionByPaymentReference } from "@/lib/affiliate";
 
 /**
  * Paystack webhook. Only a signature-verified charge.success upgrades a plan,
@@ -36,6 +37,24 @@ export async function POST(req: Request) {
     event = JSON.parse(raw);
   } catch {
     return fail("Invalid webhook payload.", 400);
+  }
+
+  // Refunds and chargebacks reverse the matching affiliate commission.
+  if (event.event === "refund.processed" || event.event?.startsWith("charge.dispute")) {
+    const data = (event.data ?? {}) as Record<string, unknown>;
+    const tx = (data.transaction ?? {}) as Record<string, unknown>;
+    const reference = String(
+      data.transaction_reference ?? data.reference ?? tx.reference ?? "",
+    ).trim();
+    if (!reference) return json({ ok: true, ignored: true, reason: "missing_reference" });
+    const reason = event.event === "refund.processed" ? "refund" : "chargeback";
+    const db = getDb();
+    db.prepare("UPDATE payments SET status = ? WHERE reference = ? AND status = 'success'").run(
+      reason === "refund" ? "refunded" : "disputed",
+      reference,
+    );
+    const reversed = reverseCommissionByPaymentReference(reference, reason);
+    return json({ ok: true, event: event.event, reference, reversed });
   }
 
   if (event.event !== "charge.success" || event.data?.status !== "success") {

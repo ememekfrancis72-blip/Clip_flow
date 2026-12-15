@@ -12,6 +12,7 @@
     "test:import": "node tests/import/urls.test.mts",
     "test:detect": "node tests/import/detect.test.mts",
     "test:billing": "node tests/billing/paystack.test.mjs",
+    "test:affiliate": "tsc -p tsconfig.affiliate.json && node .eval-affiliate/tests/affiliate/affiliate.test.js",
     "eval:moments": "tsc -p tsconfig.eval.json && node .eval/tests/moments/eval.js",
     "postinstall": "bash scripts/setup-binaries.sh",
     "setup:binaries": "bash scripts/setup-binaries.sh",

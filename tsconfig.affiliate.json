@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "incremental": false,
+    "isolatedModules": false,
+    "allowImportingTsExtensions": false,
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "outDir": ".eval-affiliate",
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": [
+    "tests/affiliate/**/*.ts",
+    "lib/affiliate.ts",
+    "lib/billing.ts",
+    "lib/auth.ts",
+    "lib/db.ts",
+    "lib/config.ts",
+    "lib/settings.ts",
+    "lib/types.ts",
+    "lib/pricing.ts",
+    "lib/rate-limit.ts"
+  ]
+}

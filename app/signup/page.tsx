@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, Check } from "lucide-react";
 import { AuthForm } from "@/components/auth-form";
+import { ReferralCapture } from "@/components/referral-capture";
 import { Logo } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
@@ -10,14 +11,15 @@ import { googleConfigured } from "@/lib/oauth-google";
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; ref?: string }>;
 }) {
   const user = await getCurrentUser();
   if (user) redirect("/dashboard");
-  const { next, error } = await searchParams;
+  const { next, error, ref } = await searchParams;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
+      {ref ? <ReferralCapture code={ref} /> : null}
       <div className="hero-glow" />
       <div className="grid w-full max-w-4xl animate-fade-up gap-10 lg:grid-cols-[0.9fr_1fr] lg:items-center">
         <div className="hidden lg:block">
@@ -54,6 +56,7 @@ export default async function SignupPage({
             <AuthForm
               mode="signup"
               next={next}
+              referralCode={ref}
               error={authErrorMessage(error)}
               googleEnabled={googleConfigured()}
             />

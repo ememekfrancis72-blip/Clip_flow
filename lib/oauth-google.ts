@@ -36,6 +36,7 @@ export type OAuthState = {
   verifier: string;
   next: string;
   nonce: string;
+  ref?: string;
 };
 
 function b64url(input: Buffer | string): string {
@@ -86,7 +87,8 @@ export function safeNext(value: string | null | undefined): string {
   return value;
 }
 
-export function buildAuthorizationUrl(origin: string, next: string) {
+export function buildAuthorizationUrl(origin: string, next: string, ref?: string) {
+  const referral = String(ref || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
   const state = crypto.randomBytes(24).toString("hex");
   const verifier = crypto.randomBytes(48).toString("base64url");
   const nonce = crypto.randomBytes(16).toString("hex");
@@ -107,7 +109,7 @@ export function buildAuthorizationUrl(origin: string, next: string) {
 
   return {
     url: `${AUTH_ENDPOINT}?${params.toString()}`,
-    cookie: encodeStateCookie({ state, verifier, next: safeNext(next), nonce }),
+    cookie: encodeStateCookie({ state, verifier, next: safeNext(next), nonce, ref: referral || undefined }),
   };
 }
 

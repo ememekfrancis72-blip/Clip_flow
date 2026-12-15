@@ -10,6 +10,13 @@ import {
 } from "@/lib/oauth-google";
 import { findOrCreateGoogleUser } from "@/lib/oauth-accounts";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { getDb } from "@/lib/db";
+import {
+  REFERRAL_COOKIE,
+  attributeSignup,
+  clientIpHash,
+  ensureAffiliate,
+} from "@/lib/affiliate";
 
 function back(origin: string, params: Record<string, string>) {
   const url = new URL("/login", origin);
@@ -48,6 +55,13 @@ export async function GET(req: Request) {
   try {
     const profile = await exchangeCode(origin, code, saved.verifier, saved.nonce);
     const result = findOrCreateGoogleUser(profile);
+    ensureAffiliate(result.userId);
+    if (result.created) {
+      const ipHash = clientIpHash(req);
+      getDb().prepare("UPDATE users SET signup_ip_hash = ? WHERE id = ?").run(ipHash, result.userId);
+      const refCode = saved.ref || (await cookies()).get(REFERRAL_COOKIE)?.value;
+      if (refCode) attributeSignup(result.userId, refCode, req);
+    }
     await setSessionCookie(result.userId);
 
     const target = saved.next.startsWith("/") ? saved.next : "/dashboard";
