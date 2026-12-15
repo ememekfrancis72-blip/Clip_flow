@@ -578,6 +578,102 @@ function init(): DatabaseSync {
       reason TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    -- AI Voiceover Studio ----------------------------------------------------
+    CREATE TABLE IF NOT EXISTS voiceovers (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      project_id TEXT,
+      clip_id TEXT,
+      parent_id TEXT,
+      mode TEXT NOT NULL DEFAULT 'narrator',
+      title TEXT NOT NULL DEFAULT '',
+      script TEXT NOT NULL DEFAULT '',
+      translated_script TEXT NOT NULL DEFAULT '',
+      source_language TEXT,
+      language TEXT NOT NULL DEFAULT 'en',
+      voice_style TEXT NOT NULL DEFAULT 'natural',
+      provider TEXT,
+      voice_id TEXT,
+      voice_name TEXT,
+      speed REAL NOT NULL DEFAULT 1,
+      settings TEXT NOT NULL DEFAULT '{}',
+      audio_key TEXT,
+      audio_mime TEXT NOT NULL DEFAULT 'audio/mpeg',
+      audio_duration REAL NOT NULL DEFAULT 0,
+      dubbed_video_key TEXT,
+      status TEXT NOT NULL DEFAULT 'queued',
+      stage TEXT NOT NULL DEFAULT 'queued',
+      progress INTEGER NOT NULL DEFAULT 0,
+      error TEXT,
+      reservation_id TEXT,
+      credits_charged INTEGER NOT NULL DEFAULT 0,
+      provider_cost_usd REAL NOT NULL DEFAULT 0,
+      usage_meta TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS voiceover_segments (
+      id TEXT PRIMARY KEY,
+      voiceover_id TEXT NOT NULL,
+      idx INTEGER NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      translated_text TEXT NOT NULL DEFAULT '',
+      start_sec REAL,
+      end_sec REAL,
+      audio_key TEXT,
+      audio_duration REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending',
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_favourite_voices (
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      voice_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, provider, voice_id)
+    );
+    CREATE TABLE IF NOT EXISTS user_voice_preferences (
+      user_id TEXT PRIMARY KEY,
+      default_provider TEXT,
+      default_voice_id TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS voiceover_usage (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      voiceover_id TEXT,
+      mode TEXT NOT NULL DEFAULT 'narrator',
+      provider TEXT,
+      voice_id TEXT,
+      language TEXT,
+      characters INTEGER NOT NULL DEFAULT 0,
+      audio_seconds REAL NOT NULL DEFAULT 0,
+      cost_credits INTEGER NOT NULL DEFAULT 0,
+      provider_cost_usd REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS voice_cache (
+      cache_key TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      voice_id TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'preview',
+      audio_key TEXT NOT NULL,
+      mime TEXT NOT NULL DEFAULT 'audio/mpeg',
+      duration REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS voiceover_settings (
+      id TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_by TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_voiceovers_user ON voiceovers(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_voiceover_segments_vo ON voiceover_segments(voiceover_id, idx);
   `);
   migrate(db);
   return db;
@@ -586,7 +682,7 @@ function init(): DatabaseSync {
 /** Adds columns introduced after the first release without dropping data. */
 function migrate(db: DatabaseSync) {
   const tables: Record<string, Array<[string, string]>> = {
-    processing_jobs: [["analysis_id", "TEXT"]],
+    processing_jobs: [["analysis_id", "TEXT"], ["voiceover_id", "TEXT"]],
     projects: [
       ["ai_prompt", "TEXT"],
       ["ai_settings", "TEXT"],

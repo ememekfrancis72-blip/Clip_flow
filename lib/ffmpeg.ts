@@ -304,6 +304,16 @@ export type RenderOptions = {
   normalizeAudio?: boolean;
   watermarkPath?: string;
   watermarkPosition?: string;
+  audioTracks?: Array<{
+    path: string;
+    startSec?: number;
+    trimStart?: number;
+    duration?: number;
+    volume?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    muted?: boolean;
+  }>;
   onProgress?: (fraction: number) => void;
 };
 
@@ -374,6 +384,8 @@ export async function renderClip(opts: RenderOptions) {
     lastLabel = "v";
   }
 
+  const tracks = (opts.audioTracks ?? []).filter((t) => t?.path && fs.existsSync(t.path));
+  const hasExtraAudio = tracks.length > 0;
   const args = [
     "-y",
     "-ss",
@@ -384,6 +396,44 @@ export async function renderClip(opts: RenderOptions) {
   if (opts.watermarkPath && fs.existsSync(opts.watermarkPath)) {
     args.push("-i", opts.watermarkPath);
   }
+  const audioTrackBase = 1 + (opts.watermarkPath && fs.existsSync(opts.watermarkPath) ? 1 : 0);
+  for (const t of tracks) args.push("-i", t.path);
+  if (hasExtraAudio) {
+    const audioChains: string[] = [];
+    const labels: string[] = [];
+    if (opts.hasAudio) {
+      const volume = typeof opts.volume === "number" ? opts.volume : 1;
+      const af: string[] = [];
+      if (Math.abs(volume - 1) > 0.01) af.push(`volume=${volume.toFixed(2)}`);
+      if (opts.normalizeAudio) af.push("loudnorm=I=-16:TP=-1.5:LRA=11");
+      audioChains.push(
+        `[0:a]atrim=start=${opts.start.toFixed(3)}:end=${opts.end.toFixed(3)},asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,aresample=44100${af.length ? "," + af.join(",") : ""}[aorig]`,
+      );
+      labels.push("[aorig]");
+    }
+    tracks.forEach((t, i) => {
+      const idx = audioTrackBase + i;
+      const clipDur = Math.max(0.5, opts.end - opts.start);
+      const trimStart = Math.max(0, Number(t.trimStart) || 0);
+      const trackDur = Math.max(0.1, Number(t.duration) || clipDur - trimStart || clipDur);
+      const vol = t.muted ? 0 : Math.max(0, Math.min(2, Number(t.volume) || 1));
+      const fadeIn = Math.max(0, Number(t.fadeIn) || 0);
+      const fadeOut = Math.max(0, Number(t.fadeOut) || 0);
+      const delayMs = Math.max(0, Math.round((Number(t.startSec) || 0) * 1000));
+      let chain = `[${idx}:a]atrim=start=${trimStart.toFixed(3)}:duration=${trackDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,aresample=44100,volume=${vol.toFixed(2)}`;
+      if (fadeIn > 0) chain += `,afade=t=in:st=0:d=${fadeIn.toFixed(3)}`;
+      if (fadeOut > 0) chain += `,afade=t=out:st=${Math.max(0, trackDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`;
+      chain += `,adelay=${delayMs}|${delayMs}[atrack${i}]`;
+      audioChains.push(chain);
+      labels.push(`[atrack${i}]`);
+    });
+    if (labels.length > 1) {
+      audioChains.push(`${labels.join("")}amix=inputs=${labels.length}:normalize=0:duration=first,alimiter=limit=0.98[aout]`);
+    } else {
+      audioChains.push(`${labels[0]}anull[aout]`);
+    }
+    filters.push(...audioChains);
+  }
   args.push(
     "-t",
     duration.toFixed(3),
@@ -392,7 +442,9 @@ export async function renderClip(opts: RenderOptions) {
     "-map",
     `[${lastLabel}]`,
   );
-  if (opts.hasAudio) {
+  if (hasExtraAudio) {
+    args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k");
+  } else if (opts.hasAudio) {
     const audioFilters: string[] = [];
     const volume = typeof opts.volume === "number" ? opts.volume : 1;
     if (Math.abs(volume - 1) > 0.01) audioFilters.push(`volume=${volume.toFixed(2)}`);

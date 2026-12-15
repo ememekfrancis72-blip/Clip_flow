@@ -48,11 +48,12 @@ function quarantineExhaustedJobs() {
 }
 
 export function enqueueJob(params: {
-  type: "process" | "render_clip" | "ai_analyze" | "import";
+  type: "process" | "render_clip" | "ai_analyze" | "import" | "voiceover_generate";
   userId: string;
   projectId?: string | null;
   clipId?: string | null;
   analysisId?: string | null;
+  voiceoverId?: string | null;
 }) {
   const id = uid();
   getDb()
@@ -71,6 +72,9 @@ export function enqueueJob(params: {
     );
   if (params.analysisId) {
     getDb().prepare("UPDATE processing_jobs SET analysis_id = ? WHERE id = ?").run(params.analysisId, id);
+  }
+  if (params.voiceoverId) {
+    getDb().prepare("UPDATE processing_jobs SET voiceover_id = ? WHERE id = ?").run(params.voiceoverId, id);
   }
   if (config.workerMode === "inline") startInlineWorker();
   return id;
@@ -111,6 +115,10 @@ async function runJob(job: JobRow) {
   if (job.type === "ai_analyze") {
     const { processAiAnalysisJob } = await import("./pipeline");
     return processAiAnalysisJob(job.id);
+  }
+  if (job.type === "voiceover_generate") {
+    const { processVoiceoverJob } = await import("./voice/process");
+    return processVoiceoverJob(job.id);
   }
   return processProjectJob(job.id);
 }

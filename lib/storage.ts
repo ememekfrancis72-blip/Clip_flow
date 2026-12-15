@@ -40,6 +40,15 @@ export const keys = {
   export: (userId: string, name: string) => `exports/${userId}/${name}`,
   work: (projectId: string, name: string) => `work/${projectId}/${name}`,
   brand: (userId: string, ext: string) => `brand/${userId}/logo${ext}`,
+  voiceover: (userId: string, projectId: string | null | undefined, voiceoverId: string, ext = "mp3") =>
+    `voiceovers/${userId}/${projectId || "standalone"}/${voiceoverId}/audio.${ext}`,
+  voiceoverSegment: (userId: string, projectId: string | null | undefined, voiceoverId: string, idx: number) =>
+    `voiceovers/${userId}/${projectId || "standalone"}/${voiceoverId}/segments/${idx}.mp3`,
+  voiceoverVideo: (userId: string, projectId: string | null | undefined, voiceoverId: string) =>
+    `voiceovers/${userId}/${projectId || "standalone"}/${voiceoverId}/dubbed.mp4`,
+  voicePreview: (provider: string, voiceId: string) =>
+    `voice-previews/${provider}/${voiceId.replace(/[^a-zA-Z0-9_-]/g, "_")}.mp3`,
+  voiceWork: (voiceoverId: string, name: string) => `work/voice-${voiceoverId}/${name}`,
 };
 
 export function signUrl(key: string, expiresInSeconds = 60 * 60 * 6): string {

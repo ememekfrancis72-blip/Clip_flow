@@ -45,6 +45,20 @@ export type ClipSettings = {
   reframeAnalysisId?: string;
   volume?: number; // 0..2
   normalizeAudio?: boolean;
+  audioTracks?: Array<{
+    id?: string;
+    voiceoverId?: string;
+    key: string;
+    url?: string;
+    label?: string;
+    startSec?: number;
+    duration?: number;
+    trimStart?: number;
+    volume?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    muted?: boolean;
+  }>;
   watermark?: boolean;
   watermarkPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
   watermarkKey?: string;

@@ -10,6 +10,7 @@ import {
   FolderOpen,
   HandCoins,
   HelpCircle,
+  Mic,
   Home,
   LayoutTemplate,
   LogOut,
@@ -42,6 +43,7 @@ const MAIN_LINKS = [
 const ACCOUNT_LINKS = [
   { href: "/dashboard/affiliate", label: "Affiliate", icon: HandCoins },
   { href: "/dashboard/templates", label: "Brand Templates", icon: LayoutTemplate },
+  { href: "/dashboard/voiceover", label: "AI Voiceover", icon: Mic },
   { href: "/dashboard/subscription", label: "Subscription", icon: CreditCard },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
   { href: "/dashboard/help", label: "Help Center", icon: HelpCircle },
@@ -192,6 +194,25 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
                 className={isActive("/dashboard/admin/credits") ? "text-violet-soft" : undefined}
               />
               Credit admin
+            </Link>
+            <Link
+              href="/dashboard/admin/voice"
+              onClick={() => {
+                setOpen(false);
+                setMenuOpen(null);
+              }}
+              aria-current={isActive("/dashboard/admin/voice") ? "page" : undefined}
+              className={cx(
+                "sidebar-link",
+                isActive("/dashboard/admin/voice") && "sidebar-link-active",
+              )}
+            >
+              <Mic
+                size={17}
+                strokeWidth={2}
+                className={isActive("/dashboard/admin/voice") ? "text-violet-soft" : undefined}
+              />
+              Voice admin
             </Link>
             </>
           )}

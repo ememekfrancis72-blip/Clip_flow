@@ -15,9 +15,12 @@ import {
   Sparkles,
   Type,
   Volume2,
+  Mic,
+  Trash2,
 } from "lucide-react";
 import { Badge, ProgressBar, Spinner, cx } from "./ui";
 import { CreditConfirm, CreditEstimator } from "./credit-estimator";
+import { VoiceoverStudio } from "./voiceover-studio";
 import { formatClock, formatDuration } from "@/lib/format";
 import { useToast } from "./toast";
 
@@ -42,6 +45,20 @@ type Settings = {
   reframeZoom: number;
   volume: number;
   normalizeAudio: boolean;
+  audioTracks: Array<{
+    id?: string;
+    voiceoverId?: string;
+    key: string;
+    url?: string;
+    label?: string;
+    startSec?: number;
+    duration?: number;
+    trimStart?: number;
+    volume?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    muted?: boolean;
+  }>;
   watermark: boolean;
   watermarkPosition: string;
 };
@@ -98,6 +115,7 @@ export function ClipEditor({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [title, setTitle] = useState("");
   const [tab, setTab] = useState<Tab>("captions");
+  const [voiceoverOpen, setVoiceoverOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [job, setJob] = useState<{ status: string; progress: number; stage: string; error: string | null } | null>(null);
   const [version, setVersion] = useState(0);
@@ -140,6 +158,7 @@ export function ClipEditor({
         reframeZoom: Number(incoming.settings.reframeZoom ?? 1),
         volume: Number(incoming.settings.volume ?? 1),
         normalizeAudio: Boolean(incoming.settings.normalizeAudio ?? true),
+        audioTracks: Array.isArray(incoming.settings.audioTracks) ? incoming.settings.audioTracks : [],
         watermark: Boolean(incoming.settings.watermark ?? false),
         watermarkPosition: String(incoming.settings.watermarkPosition ?? "bottom-right"),
       };
@@ -793,6 +812,69 @@ export function ClipEditor({
 
             {tab === "audio" && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setVoiceoverOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-200"
+                >
+                  <Mic size={16} /> Open AI Voiceover Studio
+                </button>
+                {Array.isArray(settings.audioTracks) && settings.audioTracks.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-line p-3">
+                    <div className="text-xs font-semibold text-muted">AI voiceover tracks</div>
+                    {settings.audioTracks.map((t, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="flex-1 truncate">{t.label || t.voiceoverId || t.key}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          value={t.volume ?? 1}
+                          onChange={(e) => {
+                            const next = [...(settings.audioTracks ?? [])];
+                            next[i] = { ...next[i], volume: Number(e.target.value) };
+                            update("audioTracks", next);
+                          }}
+                          className="w-24 accent-violet-500"
+                        />
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={t.startSec ?? 0}
+                          onChange={(e) => {
+                            const next = [...(settings.audioTracks ?? [])];
+                            next[i] = { ...next[i], startSec: Number(e.target.value) };
+                            update("audioTracks", next);
+                          }}
+                          className="w-16 rounded border border-line bg-panel px-1 py-0.5"
+                        />
+                        <label className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(t.muted)}
+                            onChange={(e) => {
+                              const next = [...(settings.audioTracks ?? [])];
+                              next[i] = { ...next[i], muted: e.target.checked };
+                              update("audioTracks", next);
+                            }}
+                          />
+                          mute
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (settings.audioTracks ?? []).filter((_, j) => j !== i);
+                            update("audioTracks", next);
+                          }}
+                          className="text-red-300 hover:text-red-200"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <Field label="Volume" hint={`${Math.round(settings.volume * 100)}%`}>
                   <input
                     type="range"
@@ -944,6 +1026,39 @@ export function ClipEditor({
         onCancel={() => setReframeConfirmOpen(false)}
         extra={<p className="mt-1 text-xs text-muted">One face-tracking analysis will run and a crop preview will be saved.</p>}
       />
+      {voiceoverOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-line bg-panel p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-semibold">AI Voiceover Studio</h2>
+              <button type="button" onClick={() => setVoiceoverOpen(false)} className="text-sm text-muted hover:text-mist">
+                Close
+              </button>
+            </div>
+            <VoiceoverStudio
+              projectId={clip?.project?.id ?? null}
+              clipId={clipId}
+              onAddToTimeline={(p) => {
+                const next = [
+                  ...(settings?.audioTracks ?? []),
+                  {
+                    voiceoverId: p.voiceoverId,
+                    key: p.audioKey,
+                    url: p.url,
+                    startSec: p.startSec ?? 0,
+                    duration: p.duration,
+                    volume: p.volume ?? 1,
+                    label: "AI voiceover",
+                  },
+                ];
+                update("audioTracks", next);
+                setVoiceoverOpen(false);
+              }}
+              compact
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -144,6 +144,27 @@ export async function PATCH(req: Request, { params }: Params) {
   if (body.reframeZoom !== undefined) next.reframeZoom = num(body.reframeZoom, 0.5, 2);
   if (body.volume !== undefined) next.volume = num(body.volume, 0, 2);
   if (body.normalizeAudio !== undefined) next.normalizeAudio = Boolean(body.normalizeAudio);
+  if (Array.isArray(body.audioTracks)) {
+    const tracks = (body.audioTracks as unknown[])
+      .filter((t) => t && typeof t === "object")
+      .map((t) => t as Record<string, unknown>)
+      .filter((t) => typeof t.key === "string")
+      .map((t) => ({
+        id: typeof t.id === "string" ? t.id : undefined,
+        voiceoverId: typeof t.voiceoverId === "string" ? t.voiceoverId : undefined,
+        key: String(t.key),
+        url: typeof t.url === "string" ? t.url : undefined,
+        label: typeof t.label === "string" ? t.label.slice(0, 80) : undefined,
+        startSec: typeof t.startSec === "number" ? Math.max(0, t.startSec) : 0,
+        duration: typeof t.duration === "number" ? Math.max(0, t.duration) : undefined,
+        trimStart: typeof t.trimStart === "number" ? Math.max(0, t.trimStart) : 0,
+        volume: typeof t.volume === "number" ? Math.min(2, Math.max(0, t.volume)) : 1,
+        fadeIn: typeof t.fadeIn === "number" ? Math.max(0, t.fadeIn) : 0,
+        fadeOut: typeof t.fadeOut === "number" ? Math.max(0, t.fadeOut) : 0,
+        muted: Boolean(t.muted),
+      }));
+    next.audioTracks = tracks;
+  }
   if (body.watermark !== undefined) next.watermark = Boolean(body.watermark);
   if (typeof body.watermarkPosition === "string") {
     if (!["top-left", "top-right", "bottom-left", "bottom-right"].includes(body.watermarkPosition)) {
