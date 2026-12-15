@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Logo, Spinner } from "@/components/ui";
+import { PasswordInput } from "@/components/password-input";
 
 function ResetForm() {
   const params = useSearchParams();
@@ -57,14 +58,12 @@ function ResetForm() {
     <form onSubmit={submit} className="space-y-4">
       <div>
         <label className="label" htmlFor="password">New password</label>
-        <input
+        <PasswordInput
           id="password"
-          type="password"
           minLength={8}
           required
-          className="input"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={setPassword}
           placeholder="At least 8 characters"
           autoComplete="new-password"
         />

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { Spinner } from "./ui";
+import { PasswordInput } from "./password-input";
 
 export function GoogleButton({
   next,
@@ -156,14 +157,12 @@ export function AuthForm({
               </Link>
             )}
           </div>
-          <input
+          <PasswordInput
             id="password"
-            type="password"
             required
             minLength={8}
-            className="input"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={setPassword}
             placeholder={isSignup ? "At least 8 characters" : "Your password"}
             autoComplete={isSignup ? "new-password" : "current-password"}
           />

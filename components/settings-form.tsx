@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, KeyRound, Save, ShieldCheck, User } from "lucide-react";
 import { GoogleButton } from "./auth-form";
 import { Spinner } from "./ui";
+import { PasswordInput } from "./password-input";
 import { useToast } from "./toast";
 
 type Settings = {
@@ -328,26 +329,22 @@ export function SettingsForm({
         <form onSubmit={changePassword} className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="current">Current password</label>
-            <input
+            <PasswordInput
               id="current"
-              type="password"
               required
-              className="input"
               value={password.current}
-              onChange={(e) => setPassword((p) => ({ ...p, current: e.target.value }))}
+              onChange={(value) => setPassword((p) => ({ ...p, current: value }))}
               autoComplete="current-password"
             />
           </div>
           <div>
             <label className="label" htmlFor="next">New password</label>
-            <input
+            <PasswordInput
               id="next"
-              type="password"
               required
               minLength={8}
-              className="input"
               value={password.next}
-              onChange={(e) => setPassword((p) => ({ ...p, next: e.target.value }))}
+              onChange={(value) => setPassword((p) => ({ ...p, next: value }))}
               autoComplete="new-password"
             />
           </div>
