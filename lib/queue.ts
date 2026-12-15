@@ -1,6 +1,7 @@
 import { getDb, now, uid } from "./db";
 import { config } from "./config";
 import { processProjectJob, processRenderJob } from "./pipeline";
+import { internalEntitlement, logInternalUsage } from "./entitlements";
 import type { JobRow } from "./types";
 
 declare global {
@@ -151,13 +152,71 @@ function markFailed(job: JobRow, message: string) {
 }
 
 /** Claims and runs one job, returning the failure message when it throws. */
+function logJobUsage(job: JobRow, success: boolean, error: string | null, startedAt: number) {
+  if (!internalEntitlement(job.user_id).active) return;
+  const db = getDb();
+  let feature = job.type;
+  let videoDuration: number | null = null;
+  let provider: string | null = null;
+  let estimatedCreditCost: number | null = null;
+  let outputQuality: string | null = null;
+  if (job.type === "voiceover_generate" && job.voiceover_id) {
+    const vo = db
+      .prepare(
+        "SELECT mode, provider, audio_duration, credits_charged, settings FROM voiceovers WHERE id = ?",
+      )
+      .get(job.voiceover_id) as
+      | { mode: string; provider: string; audio_duration: number; credits_charged: number; settings: string }
+      | undefined;
+    if (vo) {
+      feature = vo.mode === "dub" ? "dubbing" : "voiceover";
+      videoDuration = vo.audio_duration || null;
+      provider = vo.provider;
+      estimatedCreditCost = vo.credits_charged || null;
+      try {
+        outputQuality = JSON.parse(vo.settings || "{}").outputQuality ?? null;
+      } catch {
+        outputQuality = null;
+      }
+    }
+  } else if (job.project_id) {
+    const project = db.prepare("SELECT duration FROM projects WHERE id = ?").get(job.project_id) as
+      | { duration: number | null }
+      | undefined;
+    videoDuration = project?.duration ?? null;
+    feature = job.type === "ai_analyze" ? "ai_analysis" : "processing";
+  } else if (job.clip_id) {
+    const clip = db.prepare("SELECT duration FROM clips WHERE id = ?").get(job.clip_id) as
+      | { duration: number | null }
+      | undefined;
+    videoDuration = clip?.duration ?? null;
+    feature = "render";
+  }
+  logInternalUsage({
+    userId: job.user_id,
+    feature,
+    projectId: job.project_id,
+    clipId: job.clip_id,
+    videoDuration,
+    outputQuality,
+    provider,
+    processingTimeMs: Date.now() - startedAt,
+    estimatedCreditCost,
+    estimatedProviderCost: null,
+    success,
+  });
+}
+
 async function runClaimedJob(job: JobRow) {
+  const startedAt = Date.now();
   try {
     await runJob(job);
+    logJobUsage(job, true, null, startedAt);
     return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Job failed.";
     markFailed(job, message);
+    logJobUsage(job, false, message, startedAt);
     return message;
   }
 }

@@ -144,6 +144,7 @@ export type JobRow = {
   user_id: string;
   clip_id: string | null;
   analysis_id: string | null;
+  voiceover_id: string | null;
   type: string;
   status: string;
   stage: string;

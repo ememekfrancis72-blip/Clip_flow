@@ -139,6 +139,39 @@ export function effectivePlan(userId: string, basePlan: string): "free" | "pro" 
   return (basePlan === "premium" ? "premium" : basePlan === "pro" ? "pro" : "free");
 }
 
+export function logInternalUsage(params: {
+  userId: string;
+  feature: string;
+  projectId?: string | null;
+  clipId?: string | null;
+  videoDuration?: number | null;
+  outputQuality?: string | null;
+  provider?: string | null;
+  processingTimeMs?: number | null;
+  estimatedCreditCost?: number | null;
+  estimatedProviderCost?: number | null;
+  success?: boolean;
+}) {
+  const db = getDb();
+  db.prepare(
+    "INSERT INTO internal_usage_logs (id, user_id, feature, project_id, clip_id, video_duration, output_quality, provider, processing_time_ms, estimated_credit_cost, estimated_provider_cost, success, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    uid(),
+    params.userId,
+    params.feature,
+    params.projectId ?? null,
+    params.clipId ?? null,
+    params.videoDuration ?? null,
+    params.outputQuality ?? null,
+    params.provider ?? null,
+    params.processingTimeMs ?? null,
+    params.estimatedCreditCost ?? null,
+    params.estimatedProviderCost ?? null,
+    params.success === false ? 0 : 1,
+    now(),
+  );
+}
+
 export function auditLog(actorUserId: string | null, action: string, targetType: string | null, targetId: string | null, detail: unknown = {}) {
   const db = getDb();
   db.prepare(
