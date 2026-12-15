@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { getDb, now } from "../db";
 import { config } from "../config";
 import { ensureParent, keys, removeKey, resolveKey } from "../storage";
+import { ffmpegPath, run } from "../ffmpeg";
 import {
   getVoiceoverConfig,
   languageLabel,
@@ -633,6 +636,96 @@ export class GoogleVoiceProvider implements VoiceProvider {
 }
 
 /* ------------------------------------------------------------------ */
+/* Fake TTS (integration tests only)                                   */
+/* ------------------------------------------------------------------ */
+
+export class FakeVoiceProvider implements VoiceProvider {
+  id = "fake";
+  label = "Fake TTS (test)";
+  missingEnv = ["FAKE_TTS=1"];
+
+  isConfigured() {
+    return process.env.FAKE_TTS === "1";
+  }
+
+  getSupportedLanguages() {
+    return ["en", "fr", "es", "de", "it", "pt", "ar", "hi", "ja", "ko", "zh"];
+  }
+
+  getCapabilities(cfg: ReturnType<typeof getVoiceoverConfig>): ProviderCapabilities {
+    return {
+      provider: this.id,
+      label: this.label,
+      configured: this.isConfigured(),
+      enabled: true,
+      missingEnv: this.isConfigured() ? [] : this.missingEnv,
+      supportsSpeed: true,
+      supportsStyles: true,
+      languages: this.getSupportedLanguages(),
+      notes: "Local silent audio generator used for automated tests. Not for production use.",
+    };
+  }
+
+  async getVoices(): Promise<Voice[]> {
+    return [
+      {
+        id: "fake-default",
+        provider: this.id,
+        name: "Fake Voice",
+        gender: "neutral",
+        languages: this.getSupportedLanguages(),
+        accent: null,
+        styles: ["natural", "conversational", "professional", "friendly", "energetic", "calm", "deep", "storytelling", "news", "documentary"],
+        description: "Fake voice for automated tests.",
+        category: "preset",
+        previewAvailable: true,
+      },
+    ];
+  }
+
+  async generateSpeech(req: SpeechRequest): Promise<SpeechResult> {
+    if (!this.isConfigured()) {
+      throw new VoiceProviderError("Fake TTS is not enabled. Set FAKE_TTS=1.", {
+        code: "provider_not_configured",
+        status: 503,
+        provider: this.id,
+      });
+    }
+    const input = req.text.trim();
+    if (!input) {
+      throw new VoiceProviderError("There is no text to speak.", { code: "empty_text", status: 400, provider: this.id });
+    }
+    const seconds = Math.max(1, Math.ceil(input.length / 12));
+    const out = path.join(os.tmpdir(), `fake-tts-${crypto.randomUUID()}.mp3`);
+    await run(ffmpegPath(), ["-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=1", "-t", String(seconds), "-q:a", "9", "-acodec", "libmp3lame", out], {
+      label: "Fake TTS",
+      timeoutMs: 60_000,
+    });
+    const audio = fs.readFileSync(out);
+    try {
+      fs.rmSync(out, { force: true });
+    } catch {
+      /* ignore */
+    }
+    if (!audio.length) throw new VoiceProviderError("Fake TTS returned empty audio.", { code: "empty_audio", provider: this.id });
+    return {
+      audio,
+      mime: "audio/mpeg",
+      provider: this.id,
+      voiceId: "fake-default",
+      characters: input.length,
+      estimatedCostUsd: 0,
+    };
+  }
+
+  async healthCheck() {
+    return this.isConfigured()
+      ? { ok: true, message: "Fake TTS is enabled." }
+      : { ok: false, message: "Set FAKE_TTS=1 to enable Fake TTS." };
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Registry + caches                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -640,6 +733,7 @@ const ADAPTERS: VoiceProvider[] = [
   new OpenAiVoiceProvider(),
   new ElevenLabsVoiceProvider(),
   new GoogleVoiceProvider(),
+  new FakeVoiceProvider(),
 ];
 
 export function allProviders() {

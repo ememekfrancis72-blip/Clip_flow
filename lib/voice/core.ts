@@ -573,7 +573,7 @@ export async function findVoice(providerId: string, voiceId: string, refresh = f
 
 export function providerStatusSummary() {
   const cfg = getVoiceoverConfig();
-  const list = ["openai", "elevenlabs", "google"].map((id) => {
+  const list = ["openai", "elevenlabs", "google", "fake"].map((id) => {
     const p = getProvider(id);
     return p ? p.getCapabilities(cfg) : null;
   });
@@ -593,7 +593,7 @@ export function providerStatusSummary() {
 
 export async function listAllVoices(providerFilter?: string | null) {
   const cfg = getVoiceoverConfig();
-  const providers = (providerFilter ? [providerFilter] : ["openai", "elevenlabs", "google"]).map((id) => getProvider(id)).filter(Boolean);
+  const providers = (providerFilter ? [providerFilter] : ["openai", "elevenlabs", "google", "fake"]).map((id) => getProvider(id)).filter(Boolean);
   const out: Array<{ capabilities: ReturnType<NonNullable<typeof providers[number]>["getCapabilities"]>; voices: Voice[]; error?: string }> = [];
   for (const p of providers) {
     const caps = p!.getCapabilities(cfg);
