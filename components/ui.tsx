@@ -5,9 +5,9 @@ export function cx(...classes: Array<string | false | null | undefined>) {
 }
 
 /**
- * 01CLIP brand mark: a purple rounded tile with a geometric "01" monogram.
- * The wordmark uses custom bold letterforms so the logo looks the same in
- * every browser and on every screen.
+ * 01CLIP brand mark: three rounded squares beside a purple play triangle
+ * with a white "1" cutout. The wordmark uses custom bold letterforms so the
+ * logo looks the same in every browser and on every screen.
  */
 export function Logo({
   compact = false,
@@ -23,21 +23,15 @@ export function Logo({
   const wordHeight = size === "lg" ? 31 : 24;
   return (
     <span className={cx("inline-flex shrink-0 items-center gap-[0.28em] leading-none", className)} role="img" aria-label="01CLIP">
-      <span
+      <img
+        src="/brand/logo-mark.svg"
+        alt=""
         aria-hidden
-        className="inline-grid shrink-0 place-items-center"
-        style={{
-          width: dim,
-          height: dim,
-          borderRadius: dim * 0.235,
-          background: "linear-gradient(135deg, #D8B4FE 0%, #A855F7 38%, #7C3AED 78%, #5B21B6 100%)",
-        }}
-      >
-        <svg width={dim} height={dim} viewBox="0 0 64 64" fill="none" aria-hidden className="shrink-0">
-          <rect x="19.5" y="16.5" width="11" height="31" rx="5.5" fill="none" stroke="#FFFFFF" strokeWidth="5" />
-          <path d="M36.5 25 47.5 15.5V50H42V24.5Z" fill="#FFFFFF" />
-        </svg>
-      </span>
+        width={dim}
+        height={dim}
+        className="block shrink-0"
+        style={{ width: "auto", height: dim, aspectRatio: "1 / 1" }}
+      />
       {!compact && (
         <svg
           viewBox="0 0 196 54"
