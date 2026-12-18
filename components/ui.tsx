@@ -5,9 +5,8 @@ export function cx(...classes: Array<string | false | null | undefined>) {
 }
 
 /**
- * 01CLIP brand mark: three rounded squares beside a purple play triangle
- * with a white "1" cutout. The wordmark uses custom bold letterforms so the
- * logo looks the same in every browser and on every screen.
+ * 01CLIP logo: the supplied PNG lockup (mark plus wordmark). Compact mode
+ * shows only the supplied icon.
  */
 export function Logo({
   compact = false,
@@ -19,42 +18,34 @@ export function Logo({
   size?: "md" | "lg";
   className?: string;
 }) {
-  const dim = size === "lg" ? 42 : 30;
-  const wordHeight = size === "lg" ? 31 : 24;
-  return (
-    <span className={cx("inline-flex shrink-0 items-center gap-[0.28em] leading-none", className)} role="img" aria-label="01CLIP">
-      <img
-        src="/brand/logo-mark.svg"
-        alt=""
-        aria-hidden
-        width={dim}
-        height={dim}
-        className="block shrink-0"
-        style={{ width: "auto", height: dim, aspectRatio: "1 / 1" }}
-      />
-      {!compact && (
-        <svg
-          viewBox="0 0 196 54"
-          height={wordHeight}
+  // The mark and the wordmark are the supplied 01CLIP PNGs, so the lockup
+  // keeps its real proportions on every screen.
+  if (compact) {
+    return (
+      <span className={cx("inline-flex shrink-0 items-center", className)} role="img" aria-label="01CLIP">
+        <img
+          src="/brand/01clip-icon-1024.png"
+          alt=""
           aria-hidden
-          className="w-auto shrink-0"
-          style={{ height: wordHeight }}
-        >
-          <g fill="var(--brand-01-solid)">
-            <rect x="7" y="10" width="20" height="34" rx="8" fill="none" stroke="var(--brand-01-solid)" strokeWidth="10" />
-            <path d="M36 24 44 5H48V49H38V24L36 27Z" />
-          </g>
-          <g fill="var(--mist)">
-            <path d="M90 15H76Q66 15 66 27Q66 39 76 39H90V49H74Q56 49 56 27Q56 5 74 5H90Z" />
-            <path d="M98 5H108V39H130V49H98Z" />
-            <rect x="138" y="5" width="10" height="44" rx="2" />
-            <path
-              fillRule="evenodd"
-              d="M156 5H176C186 5 192 10 192 20C192 30 186 35 176 35H166V49H156ZM166 15V25H174C179 25 182 23 182 20C182 17 179 15 174 15Z"
-            />
-          </g>
-        </svg>
-      )}
+          width={size === "lg" ? 40 : 28}
+          height={size === "lg" ? 40 : 28}
+          className="block shrink-0"
+          style={{ width: "auto", height: size === "lg" ? 40 : 28, aspectRatio: "1 / 1" }}
+        />
+      </span>
+    );
+  }
+  const wordHeight = size === "lg" ? 40 : 32;
+  return (
+    <span className={cx("inline-flex shrink-0 items-center leading-none", className)} role="img" aria-label="01CLIP">
+      <img
+        src="/brand/01clip-logo-transparent.png"
+        alt="01CLIP"
+        width={Math.round((wordHeight * 2710) / 690)}
+        height={wordHeight}
+        className="block h-auto w-auto shrink-0"
+        style={{ height: wordHeight, width: "auto" }}
+      />
     </span>
   );
 }
