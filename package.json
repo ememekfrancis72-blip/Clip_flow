@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:import": "node tests/import/urls.test.mts",
+    "test:studio": "node --experimental-strip-types tests/studio/studio-frame.test.mjs",
     "test:language": "tsc -p tsconfig.transcribe.json && node .eval-transcribe/tests/transcribe/language.test.js",
     "test:detect": "node tests/import/detect.test.mts",
     "test:billing": "node tests/billing/paystack.test.mjs",
