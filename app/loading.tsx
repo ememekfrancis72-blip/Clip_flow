@@ -8,7 +8,7 @@ export default function RootLoading() {
         <Logo size="lg" />
       </div>
       <span className="spinner" aria-hidden />
-      <p className="relative text-xs text-muted">Loading ClipFlow…</p>
+      <p className="relative text-xs text-muted">Loading 01CLIP…</p>
     </div>
   );
 }

@@ -3,8 +3,74 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { config } from "./config";
+import { FEATURE_KEYS, isFeatureEnabled } from "./feature-flags";
 import { ffmpegPath, run } from "./ffmpeg";
+import { JobCancelledError, mapLimit } from "./perf";
 import type { Segment, TranscriptPayload, Word } from "./types";
+
+const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
+  afrikaans: "af", albanian: "sq", amharic: "am", arabic: "ar", armenian: "hy", assamese: "as",
+  azerbaijani: "az", basque: "eu", belarusian: "be", bengali: "bn", bosnian: "bs", bulgarian: "bg",
+  catalan: "ca", chinese: "zh", croatian: "hr", czech: "cs", danish: "da", dutch: "nl",
+  english: "en", estonian: "et", filipino: "tl", finnish: "fi", french: "fr", galician: "gl",
+  georgian: "ka", german: "de", greek: "el", gujarati: "gu", hebrew: "he", hindi: "hi",
+  hungarian: "hu", icelandic: "is", indonesian: "id", irish: "ga", italian: "it", japanese: "ja",
+  kannada: "kn", kazakh: "kk", khmer: "km", korean: "ko", lao: "lo", latvian: "lv",
+  lithuanian: "lt", macedonian: "mk", malay: "ms", malayalam: "ml", maltese: "mt",
+  maori: "mi", marathi: "mr", mongolian: "mn", nepali: "ne", norwegian: "no", odia: "or",
+  pashto: "ps", persian: "fa", polish: "pl", portuguese: "pt", punjabi: "pa", romanian: "ro",
+  russian: "ru", samoan: "sm", serbian: "sr", shona: "sn", sindhi: "sd", sinhala: "si",
+  slovak: "sk", slovenian: "sl", somali: "so", spanish: "es", sundanese: "su", swahili: "sw",
+  swedish: "sv", tagalog: "tl", tamil: "ta", telugu: "te", thai: "th", turkish: "tr",
+  ukrainian: "uk", urdu: "ur", uzbek: "uz", vietnamese: "vi", welsh: "cy", xhosa: "xh",
+  yoruba: "yo", zulu: "zu",
+};
+
+export function normalizeLanguageCode(input: unknown): string | undefined {
+  if (input === null || input === undefined) return undefined;
+  let value = String(input).trim();
+  if (!value) return undefined;
+  if (value.toLowerCase() === "auto" || value.toLowerCase() === "unknown") return undefined;
+  // Regional variant like hi-IN or en_US.
+  const regionMatch = value.match(/^([A-Za-z]{2,3})[-_]/);
+  if (regionMatch) value = regionMatch[1];
+  const lower = value.toLowerCase();
+  if (/^[a-z]{2,3}$/.test(lower)) return lower;
+  const mapped = LANGUAGE_NAME_TO_CODE[lower];
+  if (mapped) return mapped;
+  // Try removing spaces.
+  const compact = lower.replace(/\s+/g, "");
+  return LANGUAGE_NAME_TO_CODE[compact];
+}
+
+let rateLimitUntil = 0;
+
+function parseRetryAfterMs(res: Response, bodyText: string): number {
+  const header = res.headers.get("retry-after");
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds * 1000);
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+  }
+  const reset = res.headers.get("x-ratelimit-reset") || res.headers.get("x-ratelimit-reset-requests");
+  if (reset) {
+    const n = Number(reset);
+    if (Number.isFinite(n) && n > 0) {
+      // Some providers return seconds, others a unix timestamp.
+      const ms = n > 1e12 ? n - Date.now() : n * 1000;
+      if (ms > 0) return Math.ceil(ms);
+    }
+  }
+  try {
+    const parsed = JSON.parse(bodyText) as { retry_after?: number; retryAfter?: number; error?: { retry_after?: number } };
+    const v = parsed.retry_after ?? parsed.retryAfter ?? parsed.error?.retry_after;
+    if (typeof v === "number" && v > 0) return Math.ceil(v * 1000);
+  } catch {
+    /* ignore */
+  }
+  return 0;
+}
 
 export class ProviderUnavailableError extends Error {
   code: string;
@@ -14,17 +80,22 @@ export class ProviderUnavailableError extends Error {
   }
 }
 
-const MAX_CHUNK_SECONDS = 600;
-
-/** Splits long audio so each request stays under the 25 MB transcription limit. */
-async function chunkAudio(audioPath: string, workDir: string, duration: number) {
+/**
+ * Splits long audio into fixed windows. Chunks are extracted in parallel and
+ * then transcribed in parallel, so a 60-minute video no longer uploads one
+ * huge file in a single sequential request. Short audio stays one request.
+ */
+async function chunkAudio(audioPath: string, workDir: string, duration: number, chunkSeconds = config.transcribeChunkSeconds) {
   const stat = fs.statSync(audioPath);
-  if (stat.size <= 23 * 1024 * 1024) {
+  if (stat.size <= 23 * 1024 * 1024 && duration <= chunkSeconds + 1) {
     return [{ path: audioPath, offset: 0 }];
   }
-  const chunks: Array<{ path: string; offset: number }> = [];
-  for (let offset = 0, i = 0; offset < duration; offset += MAX_CHUNK_SECONDS, i += 1) {
-    const out = path.join(workDir, `audio-part-${i}.flac`);
+  const windows: Array<{ offset: number; index: number }> = [];
+  for (let offset = 0, i = 0; offset < duration; offset += chunkSeconds, i += 1) {
+    windows.push({ offset, index: i });
+  }
+  return mapLimit(windows, 2, async ({ offset, index }) => {
+    const out = path.join(workDir, `audio-part-${index}.flac`);
     await run(
       ffmpegPath(),
       [
@@ -32,7 +103,7 @@ async function chunkAudio(audioPath: string, workDir: string, duration: number) 
         "-ss",
         String(offset),
         "-t",
-        String(MAX_CHUNK_SECONDS),
+        String(chunkSeconds),
         "-i",
         audioPath,
         "-vn",
@@ -46,9 +117,8 @@ async function chunkAudio(audioPath: string, workDir: string, duration: number) 
       ],
       { label: "Audio chunking", timeoutMs: 5 * 60_000 },
     );
-    chunks.push({ path: out, offset });
-  }
-  return chunks;
+    return { path: out, offset };
+  });
 }
 
 type VerboseResponse = {
@@ -58,27 +128,77 @@ type VerboseResponse = {
   words?: Array<{ word: string; start: number; end: number }>;
 };
 
-async function openaiTranscribe(file: string): Promise<VerboseResponse> {
-  const buffer = fs.readFileSync(file);
+async function openaiTranscribeOnce(file: string, language?: string): Promise<VerboseResponse> {
+  // openAsBlob streams the file from disk instead of copying it into memory.
+  const blob =
+    typeof (fs as unknown as { openAsBlob?: (p: string) => Promise<Blob> }).openAsBlob === "function"
+      ? await (fs as unknown as { openAsBlob: (p: string) => Promise<Blob> }).openAsBlob(file)
+      : new Blob([new Uint8Array(fs.readFileSync(file))], { type: "audio/flac" });
   const form = new FormData();
-  form.append("file", new Blob([new Uint8Array(buffer)], { type: "audio/flac" }), path.basename(file));
+  form.append("file", blob, path.basename(file));
   form.append("model", config.transcriptionModel);
   form.append("response_format", "verbose_json");
   form.append("timestamp_granularities[]", "word");
   form.append("timestamp_granularities[]", "segment");
+  // Preserve the original spoken language: only force a language when one was
+  // already detected, never default to English. Normalize names to ISO codes.
+  const code = normalizeLanguageCode(language);
+  if (code) {
+    form.append("language", code);
+  }
 
   const res = await fetch(`${config.transcriptionBaseUrl}/audio/transcriptions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${config.transcriptionKey}` },
     body: form,
+    signal: AbortSignal.timeout(20 * 60_000),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(
+    const retryable = res.status === 429 || res.status >= 500;
+    const retryAfterMs = res.status === 429 ? parseRetryAfterMs(res, text) : 0;
+    if (res.status === 429) {
+      const until = Date.now() + (retryAfterMs || 5 * 60 * 1000);
+      if (until > rateLimitUntil) rateLimitUntil = until;
+    }
+    const error = new Error(
       `Transcription provider returned ${res.status}. ${extractApiError(text) || "Check OPENAI_API_KEY and billing."}`,
-    );
+    ) as Error & { retryable?: boolean; retryAfterMs?: number; status?: number };
+    error.retryable = retryable;
+    error.status = res.status;
+    error.retryAfterMs = retryAfterMs;
+    throw error;
   }
   return (await res.json()) as VerboseResponse;
+}
+
+/** Uploads one audio file, retrying transient provider/network errors. */
+async function openaiTranscribe(file: string, language?: string): Promise<VerboseResponse> {
+  const attempts = 1 + config.transcribeRetries;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    // Respect a provider-wide rate limit before every attempt.
+    if (rateLimitUntil > Date.now()) {
+      const wait = rateLimitUntil - Date.now();
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    try {
+      return await openaiTranscribeOnce(file, language);
+    } catch (error) {
+      lastError = error;
+      const status = (error as { status?: number }).status;
+      const retryAfterMs = (error as { retryAfterMs?: number }).retryAfterMs || 0;
+      const retryable = (error as { retryable?: boolean }).retryable !== false;
+      if (!retryable || attempt >= attempts - 1) break;
+      let delay = 800 * 2 ** attempt + Math.random() * 300;
+      if (status === 429) {
+        delay = retryAfterMs > 0 ? retryAfterMs + Math.random() * 1000 : Math.max(delay, 60_000);
+        if (delay > 10 * 60 * 1000) delay = 10 * 60 * 1000; // cap at 10 minutes
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Transcription failed.");
 }
 
 function extractApiError(raw: string) {
@@ -95,16 +215,74 @@ export async function transcribeWithOpenAI(
   duration: number,
   workDir: string,
   offset = 0,
+  opts: { onProgress?: (done: number, total: number) => void; shouldCancel?: () => boolean; language?: string } = {},
 ): Promise<TranscriptPayload> {
   const chunks = await chunkAudio(audioPath, workDir, duration);
   const words: Word[] = [];
   const segments: Segment[] = [];
-  let language = "en";
-  let fullText = "";
+  let language = normalizeLanguageCode(opts.language) || "";
+  let done = 0;
 
-  for (const chunk of chunks) {
-    const result = await openaiTranscribe(chunk.path);
-    language = result.language || language;
+  const cachePath = (i: number) => path.join(workDir, `transcript-chunk-${i}.json`);
+  const readCache = (i: number): VerboseResponse | null => {
+    try {
+      if (fs.existsSync(cachePath(i))) return JSON.parse(fs.readFileSync(cachePath(i), "utf8")) as VerboseResponse;
+    } catch {
+      /* ignore */
+    }
+    return null;
+  };
+  const writeCache = (i: number, r: VerboseResponse) => {
+    try {
+      fs.writeFileSync(cachePath(i), JSON.stringify(r), "utf8");
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // Detect the spoken language from the first chunk first, then force that
+  // language for every other chunk. This keeps a single language across the
+  // whole transcript instead of letting each chunk re-detect (and drift).
+  const results: Array<{ chunk: { path: string; offset: number }; result: VerboseResponse }> = [];
+  if (chunks.length > 1) {
+    if (opts.shouldCancel?.()) throw new JobCancelledError();
+    let first = readCache(0);
+    if (!first) {
+      first = await openaiTranscribe(chunks[0].path, language || undefined);
+      writeCache(0, first);
+    }
+    if (!language) language = normalizeLanguageCode(first.language) || "";
+    results.push({ chunk: chunks[0], result: first });
+    done += 1;
+    opts.onProgress?.(done, chunks.length);
+    const rest = await mapLimit(chunks.slice(1), config.transcribeConcurrency, async (chunk, idx) => {
+      const i = idx + 1;
+      if (opts.shouldCancel?.()) throw new JobCancelledError();
+      let result = readCache(i);
+      if (!result) {
+        result = await openaiTranscribe(chunk.path, language || undefined);
+        writeCache(i, result);
+      }
+      done += 1;
+      opts.onProgress?.(done, chunks.length);
+      return { chunk, result };
+    });
+    results.push(...rest);
+  } else {
+    if (opts.shouldCancel?.()) throw new JobCancelledError();
+    let result = readCache(0);
+    if (!result) {
+      result = await openaiTranscribe(chunks[0].path, language || undefined);
+      writeCache(0, result);
+    }
+    if (!language) language = normalizeLanguageCode(result.language) || "";
+    results.push({ chunk: chunks[0], result });
+    done += 1;
+    opts.onProgress?.(done, chunks.length);
+  }
+  let fullText = "";
+  for (const { chunk, result } of results) {
+    if (!language) language = normalizeLanguageCode(result.language) || language;
     fullText += `${result.text ?? ""} `;
     for (const w of result.words ?? []) {
       const start = w.start + chunk.offset + offset;
@@ -137,11 +315,16 @@ export async function transcribeWithOpenAI(
 
   return {
     text: fullText.trim() || segments.map((s) => s.text).join(" "),
-    language,
+    language: language || "auto",
     segments,
     words,
     alignment: "word",
-    provider: "openai",
+    provider:
+      config.transcriptionProvider === "groq"
+        ? "groq"
+        : config.transcriptionProvider === "custom"
+          ? "custom"
+          : "openai",
   };
 }
 
@@ -197,7 +380,7 @@ function parseWhisperJson(raw: Record<string, unknown>): TranscriptPayload {
     }));
     return {
       text: segments.map((s) => s.text).join(" "),
-      language: String(raw.language ?? "en"),
+      language: String(raw.language ?? "auto"),
       segments,
       words: segmentsToWords(segments),
       alignment: "segment",
@@ -317,7 +500,7 @@ export function parseManualTranscript(raw: string, duration: number): Transcript
   }
   return {
     text,
-    language: "en",
+    language: "auto",
     segments,
     alignment: "estimated",
     provider: "manual",
@@ -346,7 +529,7 @@ function parseSrtLike(text: string, duration: number): TranscriptPayload {
   segments.sort((a, b) => a.start - b.start);
   return {
     text: segments.map((s) => s.text).join(" "),
-    language: "en",
+    language: "auto",
     segments,
     alignment: "segment",
     provider: "manual",
@@ -366,18 +549,29 @@ function toSeconds(stamp: string) {
  * upload starts so a bad key does not waste the upload. Returns a message for
  * the user, or null when processing can go ahead.
  */
-export async function transcriptionPreflight(hasPastedTranscript: boolean): Promise<string | null> {
-  if (hasPastedTranscript || config.whisperCmd) return null;
+export async function transcriptionPreflight(
+  hasPastedTranscript: boolean,
+  userId?: string | null,
+): Promise<string | null> {
+  if (hasPastedTranscript) return null;
+  if (!isFeatureEnabled(FEATURE_KEYS.aiTranscription, userId)) {
+    return "Automatic transcription is turned off. Paste a transcript when you create the project.";
+  }
+  if (config.whisperCmd) return null;
   if (!config.transcriptionKey) {
-    return "Speech-to-text is not set up. Paste a transcript when you create the project, or add an OpenAI key on the server.";
+    return "Speech-to-text is not set up. Paste a transcript when you create the project, or add a Groq/OpenAI key on the server.";
   }
   try {
-    const res = await fetch(`${config.transcriptionBaseUrl}/models`, {
-      headers: { Authorization: `Bearer ${config.transcriptionKey}` },
+    const url = `${config.transcriptionBaseUrl}/models`;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${config.transcriptionKey}`,
+    };
+    const res = await fetch(url, {
+      headers,
       signal: AbortSignal.timeout(8000),
     });
     if (res.status === 401 || res.status === 403) {
-      return "The server's OpenAI key for speech-to-text was rejected. Paste a transcript when you create the project, or add a valid OpenAI key.";
+      return "The server's speech-to-text key was rejected. Paste a transcript when you create the project, or add a valid key.";
     }
   } catch {
     // Network trouble is not an auth failure: let the upload continue and let
@@ -391,9 +585,17 @@ export async function transcribe(
   duration: number,
   workDir: string,
   offset = 0,
+  userId?: string | null,
+  opts: { onProgress?: (done: number, total: number) => void; shouldCancel?: () => boolean; language?: string } = {},
 ): Promise<TranscriptPayload> {
+  if (!isFeatureEnabled(FEATURE_KEYS.aiTranscription, userId)) {
+    throw new ProviderUnavailableError(
+      "Automatic transcription is turned off by an administrator. Paste a transcript when creating the project.",
+      "transcription_unavailable",
+    );
+  }
   if (config.transcriptionKey) {
-    return transcribeWithOpenAI(audioPath, duration, workDir, offset);
+    return transcribeWithOpenAI(audioPath, duration, workDir, offset, opts);
   }
   if (config.whisperCmd) {
     return transcribeWithLocalWhisper(audioPath, workDir, offset);
@@ -410,8 +612,10 @@ export function loadTranscriptPayload(timestamps: string): TranscriptPayload {
   const segments = parsed.segments ?? [];
   return {
     text: parsed.text ?? segments.map((s) => s.text).join(" "),
-    language: parsed.language ?? "en",
+    language: parsed.language ?? "auto",
     segments,
+    // Keep stored word timings so captions stay word-accurate after reload.
+    ...(Array.isArray(parsed.words) && parsed.words.length ? { words: parsed.words } : {}),
     alignment: parsed.alignment ?? "segment",
     provider: parsed.provider ?? "stored",
   };
@@ -425,6 +629,14 @@ export function wordsForPayload(payload: TranscriptPayload): Word[] {
     return segments.flatMap((s) => s.words ?? []);
   }
   return segmentsToWords(segments);
+}
+
+export function transcriptionRateLimitUntil(): number {
+  return rateLimitUntil;
+}
+
+export function isTranscriptionRateLimited(): boolean {
+  return rateLimitUntil > Date.now();
 }
 
 export const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "clipflow-"));

@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb, now, uid } from "@/lib/db";
 import { enqueueJob } from "@/lib/queue";
+import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/feature-flags";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isFeatureEnabled(FEATURE_KEYS.aiAgent, user.id)) {
+    return NextResponse.json({ error: "AI prompt analysis is turned off." }, { status: 403 });
+  }
 
   let body: Record<string, unknown>;
   try {

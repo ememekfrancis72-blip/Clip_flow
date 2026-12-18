@@ -5,7 +5,11 @@ export type CaptionPreset =
   | "minimal"
   | "podcast"
   | "highlight"
-  | "social";
+  | "social"
+  | "neon"
+  | "retro"
+  | "cinematic"
+  | "comic";
 
 export type Word = { word: string; start: number; end: number };
 export type Segment = {
@@ -151,6 +155,13 @@ export type JobRow = {
   progress: number;
   error_message: string | null;
   attempts: number;
+  priority?: number;
+  run_after?: string | null;
+  cancel_requested?: number;
+  detail?: string | null;
+  eta_seconds?: number | null;
+  worker_id?: string | null;
+  heartbeat_at?: string | null;
   created_at: string;
   updated_at: string;
 };

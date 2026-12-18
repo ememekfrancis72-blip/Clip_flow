@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   return new Response(stream, {
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="clipflow-export-${exportId.slice(0, 8)}.zip"`,
+      "Content-Disposition": `attachment; filename="01clip-export-${exportId.slice(0, 8)}.zip"`,
       "Cache-Control": "no-store",
     },
   });

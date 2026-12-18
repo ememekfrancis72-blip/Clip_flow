@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { ffmpegLimiter, JobCancelledError } from "./perf";
 
 const localFfmpeg = path.resolve("bin/ffmpeg");
 const localFfprobe = path.resolve("bin/ffprobe");
@@ -102,8 +103,30 @@ export type MediaInfo = {
   size: number;
 };
 
+const probeCache = new Map<string, { mtimeMs: number; size: number; info: MediaInfo }>();
+
+/**
+ * FFprobe is spawned repeatedly during a job (pipeline, each render, editing,
+ * thumbnails). Cache the result per file version so each file is probed once.
+ */
 export async function probe(file: string): Promise<MediaInfo> {
-  return parseProbe(await probeJson(file));
+  let stat: fs.Stats | null = null;
+  try {
+    stat = fs.statSync(file);
+    const hit = probeCache.get(file);
+    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.info;
+  } catch {
+    /* fall through to ffprobe for the real error */
+  }
+  const info = parseProbe(await probeJson(file));
+  if (stat) {
+    if (probeCache.size >= 300) {
+      const first = probeCache.keys().next().value;
+      if (first !== undefined) probeCache.delete(first);
+    }
+    probeCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, info });
+  }
+  return info;
 }
 
 async function probeJson(file: string): Promise<string> {
@@ -315,12 +338,20 @@ export type RenderOptions = {
     muted?: boolean;
   }>;
   onProgress?: (fraction: number) => void;
+  /** Polled during rendering; returning true kills FFmpeg and rejects. */
+  cancelCheck?: () => boolean;
 };
 
 export async function renderClip(opts: RenderOptions) {
   const duration = Math.max(0.5, opts.end - opts.start);
   const { width: outW, height: outH } = outputSize(opts.aspect, opts.quality);
   const filters: string[] = [];
+  let lastLabel = "0:v";
+  let nextInput = 1;
+
+  const hasWatermark = Boolean(opts.watermarkPath && fs.existsSync(opts.watermarkPath));
+  const hasSubtitles = Boolean(opts.subtitlesPath && fs.existsSync(opts.subtitlesPath));
+  let videoHasFilters = false;
 
   if (opts.background === "blur") {
     filters.push(
@@ -329,6 +360,8 @@ export async function renderClip(opts: RenderOptions) {
       `[fgsrc]scale=${outW}:${outH}:force_original_aspect_ratio=decrease[fgs]`,
       `[bg][fgs]overlay=(W-w)/2:(H-h)/2[base]`,
     );
+    lastLabel = "base";
+    videoHasFilters = true;
   } else if (opts.cropPath && opts.cropPath.length >= 2) {
     const kfs = [...opts.cropPath].sort((a, b) => a.time - b.time);
     const cw = Math.max(2, Math.round(kfs[0].width * opts.sourceWidth));
@@ -339,9 +372,10 @@ export async function renderClip(opts: RenderOptions) {
     const maxDy = opts.sourceHeight - chE;
     const xExpr = buildCropExpr(kfs, "x", opts.sourceWidth, cwE, maxDx);
     const yExpr = buildCropExpr(kfs, "y", opts.sourceHeight, chE, maxDy);
-    filters.push(
-      `[0:v]crop='${cwE}:${chE}:${xExpr}:${yExpr}',scale=${outW}:${outH}:flags=lanczos[base]`,
-    );
+    const scale = cwE !== outW || chE !== outH ? `,scale=${outW}:${outH}:flags=lanczos` : "";
+    filters.push(`[0:v]crop='${cwE}:${chE}:${xExpr}:${yExpr}'${scale}[base]`);
+    lastLabel = "base";
+    videoHasFilters = true;
   } else {
     const { cw, ch, x, y } = cropGeometry(
       opts.sourceWidth,
@@ -350,12 +384,19 @@ export async function renderClip(opts: RenderOptions) {
       opts.cropX ?? 0,
       opts.cropY ?? 0,
     );
-    filters.push(`[0:v]crop=${cw}:${ch}:${x}:${y},scale=${outW}:${outH}:flags=lanczos[base]`);
+    const ops: string[] = [];
+    const needsCrop = cw !== opts.sourceWidth || ch !== opts.sourceHeight || x !== 0 || y !== 0;
+    const needsScale = cw !== outW || ch !== outH;
+    if (needsCrop) ops.push(`crop=${cw}:${ch}:${x}:${y}`);
+    if (needsScale) ops.push(`scale=${outW}:${outH}:flags=lanczos`);
+    if (ops.length) {
+      filters.push(`[0:v]${ops.join(",")}[base]`);
+      lastLabel = "base";
+      videoHasFilters = true;
+    }
   }
 
-  let lastLabel = "base";
-  let nextInput = 1;
-  if (opts.watermarkPath && fs.existsSync(opts.watermarkPath)) {
+  if (hasWatermark) {
     const margin = Math.round(outW * 0.03);
     const positions: Record<string, string> = {
       "top-left": `${margin}:${margin}`,
@@ -368,10 +409,11 @@ export async function renderClip(opts: RenderOptions) {
       `[${lastLabel}][logo]overlay=${positions[opts.watermarkPosition || "bottom-right"]}[wm]`,
     );
     lastLabel = "wm";
+    videoHasFilters = true;
     nextInput += 1;
   }
 
-  if (opts.subtitlesPath && fs.existsSync(opts.subtitlesPath)) {
+  if (hasSubtitles) {
     const fonts = fontsDir();
     if (!fonts) {
       throw new CommandError(
@@ -379,97 +421,107 @@ export async function renderClip(opts: RenderOptions) {
       );
     }
     filters.push(
-      `[${lastLabel}]ass=filename='${escapeFilterValue(opts.subtitlesPath)}':fontsdir='${escapeFilterValue(fonts)}'[v]`,
+      `[${lastLabel}]ass=filename='${escapeFilterValue(opts.subtitlesPath!)}':fontsdir='${escapeFilterValue(fonts)}'[v]`,
     );
     lastLabel = "v";
+    videoHasFilters = true;
   }
 
   const tracks = (opts.audioTracks ?? []).filter((t) => t?.path && fs.existsSync(t.path));
   const hasExtraAudio = tracks.length > 0;
-  const args = [
-    "-y",
-    "-ss",
-    opts.start.toFixed(3),
-    "-i",
-    opts.input,
-  ];
-  if (opts.watermarkPath && fs.existsSync(opts.watermarkPath)) {
-    args.push("-i", opts.watermarkPath);
-  }
-  const audioTrackBase = 1 + (opts.watermarkPath && fs.existsSync(opts.watermarkPath) ? 1 : 0);
-  for (const t of tracks) args.push("-i", t.path);
-  if (hasExtraAudio) {
-    const audioChains: string[] = [];
-    const labels: string[] = [];
-    if (opts.hasAudio) {
-      const volume = typeof opts.volume === "number" ? opts.volume : 1;
-      const af: string[] = [];
-      if (Math.abs(volume - 1) > 0.01) af.push(`volume=${volume.toFixed(2)}`);
-      if (opts.normalizeAudio) af.push("loudnorm=I=-16:TP=-1.5:LRA=11");
-      audioChains.push(
-        `[0:a]atrim=start=${opts.start.toFixed(3)}:end=${opts.end.toFixed(3)},asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,aresample=44100${af.length ? "," + af.join(",") : ""}[aorig]`,
-      );
-      labels.push("[aorig]");
-    }
-    tracks.forEach((t, i) => {
-      const idx = audioTrackBase + i;
-      const clipDur = Math.max(0.5, opts.end - opts.start);
-      const trimStart = Math.max(0, Number(t.trimStart) || 0);
-      const trackDur = Math.max(0.1, Number(t.duration) || clipDur - trimStart || clipDur);
-      const vol = t.muted ? 0 : Math.max(0, Math.min(2, Number(t.volume) || 1));
-      const fadeIn = Math.max(0, Number(t.fadeIn) || 0);
-      const fadeOut = Math.max(0, Number(t.fadeOut) || 0);
-      const delayMs = Math.max(0, Math.round((Number(t.startSec) || 0) * 1000));
-      let chain = `[${idx}:a]atrim=start=${trimStart.toFixed(3)}:duration=${trackDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,aresample=44100,volume=${vol.toFixed(2)}`;
-      if (fadeIn > 0) chain += `,afade=t=in:st=0:d=${fadeIn.toFixed(3)}`;
-      if (fadeOut > 0) chain += `,afade=t=out:st=${Math.max(0, trackDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`;
-      chain += `,adelay=${delayMs}|${delayMs}[atrack${i}]`;
-      audioChains.push(chain);
-      labels.push(`[atrack${i}]`);
-    });
-    if (labels.length > 1) {
-      audioChains.push(`${labels.join("")}amix=inputs=${labels.length}:normalize=0:duration=first,alimiter=limit=0.98[aout]`);
-    } else {
-      audioChains.push(`${labels[0]}anull[aout]`);
-    }
-    filters.push(...audioChains);
-  }
-  args.push(
-    "-t",
-    duration.toFixed(3),
-    "-filter_complex",
-    filters.join(";"),
-    "-map",
-    `[${lastLabel}]`,
-  );
-  if (hasExtraAudio) {
-    args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k");
-  } else if (opts.hasAudio) {
-    const audioFilters: string[] = [];
-    const volume = typeof opts.volume === "number" ? opts.volume : 1;
-    if (Math.abs(volume - 1) > 0.01) audioFilters.push(`volume=${volume.toFixed(2)}`);
-    if (opts.normalizeAudio) audioFilters.push("loudnorm=I=-16:TP=-1.5:LRA=11");
-    args.push("-map", "0:a:0");
-    if (audioFilters.length) args.push("-af", audioFilters.join(","));
-    args.push("-c:a", "aac", "-b:a", "160k");
-  }
-  args.push(
-    "-c:v",
-    "libx264",
-    "-preset",
-    "veryfast",
-    "-crf",
-    "21",
-    "-pix_fmt",
-    "yuv420p",
-    "-movflags",
-    "+faststart",
-    "-progress",
-    "pipe:3",
-    opts.output,
-  );
+  const volume = typeof opts.volume === "number" ? opts.volume : 1;
 
-  await renderWithProgress(args, duration, opts.onProgress);
+  // Stream copy: when no frame has to change (no captions, watermark, crop,
+  // scale, blur, volume change or mixed audio) the original packets can be
+  // copied with no re-encode. This is exact, lossless and near-instant.
+  const canStreamCopy =
+    !videoHasFilters && !hasSubtitles && !hasWatermark && !hasExtraAudio && Math.abs(volume - 1) <= 0.01 && !opts.normalizeAudio;
+
+  const args: string[] = ["-y", "-ss", opts.start.toFixed(3), "-i", opts.input];
+  let useFilterComplex = false;
+
+  if (canStreamCopy) {
+    args.push("-t", duration.toFixed(3), "-map", "0:v:0");
+    if (opts.hasAudio) args.push("-map", "0:a:0");
+    args.push("-c", "copy", "-avoid_negative_ts", "make_zero");
+  } else {
+    if (hasWatermark) args.push("-i", opts.watermarkPath!);
+    const audioTrackBase = 1 + (hasWatermark ? 1 : 0);
+    for (const t of tracks) args.push("-i", t.path);
+    if (hasExtraAudio) {
+      const audioChains: string[] = [];
+      const labels: string[] = [];
+      if (opts.hasAudio) {
+        const af: string[] = [];
+        if (Math.abs(volume - 1) > 0.01) af.push(`volume=${volume.toFixed(2)}`);
+        if (opts.normalizeAudio) af.push("loudnorm=I=-16:TP=-1.5:LRA=11");
+        audioChains.push(
+          `[0:a]atrim=start=${opts.start.toFixed(3)}:end=${opts.end.toFixed(3)},asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,aresample=44100${af.length ? "," + af.join(",") : ""}[aorig]`,
+        );
+        labels.push("[aorig]");
+      }
+      tracks.forEach((t, i) => {
+        const idx = audioTrackBase + i;
+        const clipDur = Math.max(0.5, opts.end - opts.start);
+        const trimStart = Math.max(0, Number(t.trimStart) || 0);
+        const trackDur = Math.max(0.1, Number(t.duration) || clipDur - trimStart || clipDur);
+        const vol = t.muted ? 0 : Math.max(0, Math.min(2, Number(t.volume) || 1));
+        const fadeIn = Math.max(0, Number(t.fadeIn) || 0);
+        const fadeOut = Math.max(0, Number(t.fadeOut) || 0);
+        const delayMs = Math.max(0, Math.round((Number(t.startSec) || 0) * 1000));
+        let chain = `[${idx}:a]atrim=start=${trimStart.toFixed(3)}:duration=${trackDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,aresample=44100,volume=${vol.toFixed(2)}`;
+        if (fadeIn > 0) chain += `,afade=t=in:st=0:d=${fadeIn.toFixed(3)}`;
+        if (fadeOut > 0) chain += `,afade=t=out:st=${Math.max(0, trackDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`;
+        chain += `,adelay=${delayMs}|${delayMs}[atrack${i}]`;
+        audioChains.push(chain);
+        labels.push(`[atrack${i}]`);
+      });
+      if (labels.length > 1) {
+        audioChains.push(`${labels.join("")}amix=inputs=${labels.length}:normalize=0:duration=first,alimiter=limit=0.98[aout]`);
+      } else {
+        audioChains.push(`${labels[0]}anull[aout]`);
+      }
+      filters.push(...audioChains);
+      useFilterComplex = true;
+    }
+    args.push("-t", duration.toFixed(3));
+    if (filters.length) {
+      args.push("-filter_complex", filters.join(";"));
+      useFilterComplex = true;
+    }
+    args.push("-map", lastLabel === "0:v" ? "0:v:0" : `[${lastLabel}]`);
+    if (hasExtraAudio) {
+      args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k");
+    } else if (opts.hasAudio) {
+      const audioFilters: string[] = [];
+      if (Math.abs(volume - 1) > 0.01) audioFilters.push(`volume=${volume.toFixed(2)}`);
+      if (opts.normalizeAudio) audioFilters.push("loudnorm=I=-16:TP=-1.5:LRA=11");
+      args.push("-map", "0:a:0");
+      if (audioFilters.length) args.push("-af", audioFilters.join(","));
+      args.push("-c:a", "aac", "-b:a", "160k");
+    }
+    args.push(
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "21",
+      "-pix_fmt",
+      "yuv420p",
+    );
+  }
+  if (!opts.hasAudio && !hasExtraAudio) args.push("-an");
+  args.push("-movflags", "+faststart", "-progress", "pipe:3", opts.output);
+  void useFilterComplex;
+
+  const release = await ffmpegLimiter.acquire();
+  try {
+    if (opts.cancelCheck?.()) throw new JobCancelledError();
+    await renderWithProgress(args, duration, opts.onProgress, opts.cancelCheck);
+  } finally {
+    release();
+  }
   const stat = fs.statSync(opts.output);
   if (!stat.size) throw new CommandError("Rendering produced an empty file.");
 }
@@ -478,6 +530,7 @@ function renderWithProgress(
   args: string[],
   duration: number,
   onProgress?: (fraction: number) => void,
+  cancelCheck?: () => boolean,
 ) {
   return new Promise<void>((resolve, reject) => {
     const child = spawn(ffmpegPath(), args, {
@@ -485,7 +538,20 @@ function renderWithProgress(
     });
     let stderr = "";
     let progressBuf = "";
+    let cancelled = false;
     const timer = setTimeout(() => child.kill("SIGKILL"), 15 * 60_000);
+    const cancelTimer = cancelCheck
+      ? setInterval(() => {
+          try {
+            if (cancelCheck()) {
+              cancelled = true;
+              child.kill("SIGKILL");
+            }
+          } catch {
+            /* ignore */
+          }
+        }, 300)
+      : null;
     child.stderr?.on("data", (b: Buffer) => {
       stderr = (stderr + b.toString()).slice(-8000);
     });
@@ -503,12 +569,223 @@ function renderWithProgress(
     });
     child.on("error", (err) => {
       clearTimeout(timer);
+      if (cancelTimer) clearInterval(cancelTimer);
       reject(new CommandError(`FFmpeg failed to start: ${err.message}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve();
+      if (cancelTimer) clearInterval(cancelTimer);
+      if (cancelled) reject(new JobCancelledError());
+      else if (code === 0) resolve();
       else reject(new CommandError(`FFmpeg render failed: ${lastLines(stderr, 5)}`, stderr));
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Audio intelligence: RMS/peak/loudness, silence detection, speech/music/SFX
+// classification. Uses FFmpeg's ebur128 for loudness and a streaming PCM pass
+// for per-window features. No external ML dependencies.
+// ---------------------------------------------------------------------------
+
+export type AudioWindowKind = "speech" | "music" | "sfx" | "silence";
+
+export type AudioWindow = {
+  start: number;
+  end: number;
+  rms: number; // dBFS
+  peak: number; // dBFS
+  zcr: number; // zero-crossing rate (0..1)
+  kind: AudioWindowKind;
+};
+
+export type AudioSilence = { start: number; end: number; duration: number };
+
+export type AudioAnalysis = {
+  duration: number;
+  start: number;
+  integratedLoudness: number; // LUFS
+  truePeak: number; // dBFS
+  loudnessRange: number; // LU
+  silence: AudioSilence[];
+  windows: AudioWindow[];
+  speechRatio: number;
+  musicRatio: number;
+  sfxRatio: number;
+  silenceRatio: number;
+};
+
+function round2(n: number) {
+  return Math.round(n * 100) / 100;
+}
+function round3(n: number) {
+  return Math.round(n * 1000) / 1000;
+}
+function finite(n: number) {
+  return Number.isFinite(n) ? n : -96;
+}
+
+async function runEbur128(input: string, start: number, duration: number) {
+  return new Promise<{ integratedLoudness: number; truePeak: number; loudnessRange: number }>(
+    (resolve) => {
+      const args: string[] = ["-y", "-hide_banner"];
+      if (start > 0) args.push("-ss", String(start));
+      if (duration > 0) args.push("-t", String(duration));
+      args.push("-i", input, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-");
+      const child = spawn(ffmpegPath(), args, { stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr.on("data", (b: Buffer) => (stderr += b.toString()));
+      child.on("error", () => resolve({ integratedLoudness: -Infinity, truePeak: -Infinity, loudnessRange: 0 }));
+      child.on("close", () => {
+        const iMatch = /Integrated loudness:[\s\S]*?I:\s*(-?[\d.]+)\s*LUFS/.exec(stderr);
+        const lraMatch = /Loudness range:[\s\S]*?LRA:\s*([\d.]+)\s*LU/.exec(stderr);
+        const peakMatch = /True peak:[\s\S]*?Peak:\s*(-?[\d.]+)\s*dBFS/.exec(stderr);
+        resolve({
+          integratedLoudness: iMatch ? Number(iMatch[1]) : -Infinity,
+          loudnessRange: lraMatch ? Number(lraMatch[1]) : 0,
+          truePeak: peakMatch ? Number(peakMatch[1]) : -Infinity,
+        });
+      });
+    },
+  );
+}
+
+export async function analyzeAudio(
+  input: string,
+  start = 0,
+  duration?: number,
+  opts: {
+    windowSec?: number;
+    silenceThresholdDb?: number;
+    sampleRate?: number;
+    /** Pass the known duration when the input is audio-only (for example the
+     * extracted 16 kHz FLAC), so no video probe is needed. */
+    audioOnlyDuration?: number;
+  } = {},
+): Promise<AudioAnalysis> {
+  const infoDuration = opts.audioOnlyDuration && opts.audioOnlyDuration > 0 ? opts.audioOnlyDuration : (await probe(input)).duration;
+  const s = Math.max(0, start);
+  const d = duration && duration > 0 ? Math.min(duration, infoDuration - s) : infoDuration - s;
+  if (d <= 0) throw new CommandError("Nothing to analyse.");
+
+  const windowSec = opts.windowSec ?? 1.0;
+  const silenceThresholdDb = opts.silenceThresholdDb ?? -40;
+  const sampleRate = opts.sampleRate ?? 8000;
+
+  const windows: AudioWindow[] = [];
+  const samplesPerWindow = Math.max(1, Math.round(sampleRate * windowSec));
+  let windowBufPeak = 0;
+  let windowSumSq = 0;
+  let windowZc = 0;
+  let windowCount = 0;
+  let windowStart = s;
+  let prevSample = 0;
+  let havePrev = false;
+
+  // Loudness (ebur128) and the PCM feature pass are independent: run both
+  // FFmpeg passes at the same time instead of one after the other.
+  const loudnessPromise = runEbur128(input, s, d);
+  const pcmPromise = new Promise<void>((resolve, reject) => {
+    const args: string[] = ["-y", "-hide_banner", "-loglevel", "error"];
+    if (s > 0) args.push("-ss", String(s));
+    if (d > 0) args.push("-t", String(d));
+    args.push("-i", input, "-vn", "-ac", "1", "-ar", String(sampleRate), "-f", "s16le", "-");
+    const child = spawn(ffmpegPath(), args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (b: Buffer) => (stderr += b.toString()));
+    child.stdout.on("data", (chunk: Buffer) => {
+      const len = chunk.length - (chunk.length % 2);
+      const view = new DataView(chunk.buffer, chunk.byteOffset, len);
+      for (let i = 0; i < len; i += 2) {
+        const sample = view.getInt16(i, true);
+        if (windowCount >= samplesPerWindow) {
+          const n = samplesPerWindow;
+          const rmsLin = Math.sqrt(windowSumSq / n);
+          const rmsDb = rmsLin > 0 ? 20 * Math.log10(rmsLin / 32768) : -120;
+          const peakDb = windowBufPeak > 0 ? 20 * Math.log10(windowBufPeak / 32768) : -120;
+          const zcr = windowZc / n;
+          const wEnd = Math.min(s + d, windowStart + windowSec);
+          let kind: AudioWindowKind = "speech";
+          if (rmsDb < silenceThresholdDb) kind = "silence";
+          else {
+            const crest = peakDb - rmsDb;
+            if (crest > 18) kind = "sfx";
+            else if (zcr < 0.08) kind = "music";
+            else kind = "speech";
+          }
+          windows.push({ start: round2(windowStart), end: round2(wEnd), rms: finite(rmsDb), peak: finite(peakDb), zcr: round3(zcr), kind });
+          windowStart = wEnd;
+          windowCount = 0;
+          windowBufPeak = 0;
+          windowSumSq = 0;
+          windowZc = 0;
+        }
+        const abs = Math.abs(sample);
+        if (abs > windowBufPeak) windowBufPeak = abs;
+        windowSumSq += sample * sample;
+        if (havePrev && (prevSample >= 0) !== (sample >= 0)) windowZc += 1;
+        prevSample = sample;
+        havePrev = true;
+        windowCount += 1;
+      }
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new CommandError(`Audio analysis failed: ${stderr.slice(-300)}`));
+        return;
+      }
+      if (windowCount > 0) {
+        const n = windowCount;
+        const rmsLin = Math.sqrt(windowSumSq / n);
+        const rmsDb = rmsLin > 0 ? 20 * Math.log10(rmsLin / 32768) : -120;
+        const peakDb = windowBufPeak > 0 ? 20 * Math.log10(windowBufPeak / 32768) : -120;
+        const zcr = n > 0 ? windowZc / n : 0;
+        let kind: AudioWindowKind = "speech";
+        if (rmsDb < silenceThresholdDb) kind = "silence";
+        else {
+          const crest = peakDb - rmsDb;
+          if (crest > 18) kind = "sfx";
+          else if (zcr < 0.08) kind = "music";
+          else kind = "speech";
+        }
+        windows.push({ start: round2(windowStart), end: round2(s + d), rms: finite(rmsDb), peak: finite(peakDb), zcr: round3(zcr), kind });
+      }
+      resolve();
+    });
+  });
+  const [loudness] = await Promise.all([loudnessPromise, pcmPromise]);
+
+  const silence: AudioSilence[] = [];
+  let cur: { start: number; end: number } | null = null;
+  for (const w of windows) {
+    if (w.kind === "silence") {
+      if (!cur) cur = { start: w.start, end: w.end };
+      else cur.end = w.end;
+    } else {
+      if (cur) {
+        silence.push({ start: cur.start, end: cur.end, duration: round2(cur.end - cur.start) });
+        cur = null;
+      }
+    }
+  }
+  if (cur) silence.push({ start: cur.start, end: cur.end, duration: round2(cur.end - cur.start) });
+
+  const totalWindowSec = windows.reduce((a, w) => a + (w.end - w.start), 0) || 1;
+  const ratio = (k: AudioWindowKind) =>
+    windows.filter((w) => w.kind === k).reduce((a, w) => a + (w.end - w.start), 0) / totalWindowSec;
+
+  return {
+    duration: infoDuration,
+    start: s,
+    integratedLoudness: loudness.integratedLoudness,
+    truePeak: loudness.truePeak,
+    loudnessRange: loudness.loudnessRange,
+    silence,
+    windows,
+    speechRatio: ratio("speech"),
+    musicRatio: ratio("music"),
+    sfxRatio: ratio("sfx"),
+    silenceRatio: ratio("silence"),
+  };
 }

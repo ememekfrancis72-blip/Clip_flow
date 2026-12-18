@@ -35,7 +35,7 @@ export default async function SubscriptionPage() {
   }));
   const orders = listCreditOrders(user.id, 10);
   const payments = listPayments(user.id, 6);
-  const status = providerStatus();
+  const status = providerStatus(user.id);
   const paymentsConfigured = status.payments === "paystack";
   const current = planFor(wallet.plan);
 

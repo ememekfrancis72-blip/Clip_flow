@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { planFor, type PlanId } from "@/lib/config";
 import { createVoiceover } from "@/lib/voice/core";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+import { isVoiceModeEnabled } from "@/lib/feature-flags";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -22,6 +23,10 @@ export async function POST(req: Request) {
   if (!rl.ok) return fail("Too many generation requests. Try again shortly.", 429);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return fail("Invalid request body.");
+  const mode = String(body.mode ?? "narrator");
+  if (!isVoiceModeEnabled(mode, user.id)) {
+    return fail(mode === "dub" ? "AI dubbing is turned off." : "AI voiceover is turned off.", 403);
+  }
   const plan = planFor(user.plan as PlanId);
   try {
     const result = await createVoiceover(user.id, plan.id, {

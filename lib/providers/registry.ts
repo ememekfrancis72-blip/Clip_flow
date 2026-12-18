@@ -85,7 +85,7 @@ export const PLATFORMS: PlatformInfo[] = [
     auth: "api-key",
     group: "social",
     urls: ["youtube.com/watch?v=", "youtu.be/", "youtube.com/shorts/", "youtube.com/live/", "youtube.com/embed/"],
-    note: "Title, channel, duration and live state come from the official Data API. YouTube does not give apps the video file, so attach your own copy to run clipping.",
+    note: "Title, channel, duration and live state come from the official Data API. Media import works when the server has a VOIDDL_KEY configured; otherwise attach your own copy to run clipping.",
   },
   {
     id: "twitch",

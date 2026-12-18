@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------ */
-/* ClipFlow brand tokens — dark is the default, light is opt-in        */
+/* 01CLIP brand tokens — dark is the default, light is opt-in          */
 /* ------------------------------------------------------------------ */
 
 :root {
@@ -37,6 +37,7 @@
   --spinner-top: #c084fc;
   --brand-cta: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
   --brand-word: linear-gradient(95deg, #f3e8ff 0%, #c084fc 55%, #a855f7 100%);
+  --brand-01-solid: #c084fc;
 }
 
 [data-theme="light"] {
@@ -71,6 +72,7 @@
   --spinner-track: rgba(24, 24, 27, 0.15);
   --spinner-top: #7c3aed;
   --brand-word: linear-gradient(95deg, #7c3aed 0%, #a855f7 60%, #7c3aed 100%);
+  --brand-01-solid: #7c3aed;
 }
 
 @theme inline {
@@ -189,20 +191,37 @@
 
   .input, .textarea, .select {
     width: 100%;
-    background: var(--field);
-    border: 1px solid var(--line);
-    border-radius: 0.7rem;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02)),
+      color-mix(in oklab, var(--field) 70%, transparent);
+    border: 1px solid color-mix(in oklab, white 14%, transparent);
+    border-radius: 0.85rem;
     padding: 0.65rem 0.85rem;
     font-size: 0.9rem;
     color: var(--mist);
     outline: none;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    backdrop-filter: blur(10px) saturate(150%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+      0 8px 24px -16px var(--shadow-strong);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease;
     min-height: 2.6rem;
+  }
+  .input:hover, .textarea:hover, .select:hover {
+    border-color: color-mix(in oklab, var(--violet-soft) 40%, rgba(255, 255, 255, 0.16));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+      0 12px 30px -18px color-mix(in oklab, var(--violet-bright) 45%, var(--shadow-strong));
   }
   .input::placeholder, .textarea::placeholder { color: var(--placeholder); }
   .input:focus, .textarea:focus, .select:focus {
-    border-color: var(--violet-bright);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--violet) 24%, transparent);
+    border-color: var(--violet-soft);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 0 0 3px color-mix(in oklab, var(--violet) 26%, transparent),
+      0 14px 34px -18px color-mix(in oklab, var(--violet-bright) 55%, transparent);
   }
   .textarea { min-height: 7rem; resize: vertical; line-height: 1.55; }
   .select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a7a3b8' stroke-width='2'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.8rem center; padding-right: 2.2rem; }
@@ -258,14 +277,6 @@
     background-clip: text;
     color: transparent;
   }
-  .brand-word {
-    background: var(--brand-word);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .logo-flow { color: #8a1bff; }
-  [data-theme="dark"] .logo-flow { color: #a855f7; }
   .eyebrow {
     font-size: 0.7rem; font-weight: 600; letter-spacing: 0.14em;
     text-transform: uppercase; color: var(--violet-soft);
@@ -303,9 +314,17 @@
     -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black 35%, transparent 78%);
   }
   .header-blur {
-    background: color-mix(in oklab, var(--void) 82%, transparent);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.015)),
+      color-mix(in oklab, var(--void) 68%, transparent);
+    backdrop-filter: blur(16px) saturate(160%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  [data-theme="light"] .header-blur {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.55)),
+      color-mix(in oklab, var(--void) 72%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
   }
   .nav-link {
     font-size: 0.875rem;
@@ -369,8 +388,100 @@
     border: 1px solid color-mix(in oklab, var(--violet-bright) 32%, transparent);
   }
 
+  /* Liquid glass surfaces — translucent, glowing, pointer-responsive */
+  .liquid-glass {
+    position: relative;
+    isolation: isolate;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.035) 46%, rgba(255, 255, 255, 0.07)),
+      color-mix(in oklab, var(--panel) 68%, transparent);
+    border: 1px solid color-mix(in oklab, white 18%, transparent);
+    backdrop-filter: blur(14px) saturate(160%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.42),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+      0 18px 50px -24px var(--shadow-strong);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+  }
+  .liquid-glass-strong {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 46%, rgba(255, 255, 255, 0.06)),
+      color-mix(in oklab, var(--panel) 88%, transparent);
+  }
+  [data-theme="light"] .liquid-glass-strong {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.84) 48%, rgba(245, 242, 252, 0.9)),
+      var(--panel);
+  }
+  .liquid-glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      240px circle at var(--glass-x, 50%) var(--glass-y, 50%),
+      rgba(192, 132, 252, 0.32),
+      rgba(103, 232, 249, 0.12) 40%,
+      transparent 72%
+    );
+    opacity: var(--glass-glow, 0.5);
+    transition: opacity 0.25s ease;
+  }
+  .liquid-glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 28%, rgba(255, 255, 255, 0.17) 46%, transparent 58%);
+    background-size: 240% 100%;
+    background-position: var(--glass-shift, 115%) 0;
+    opacity: 0.75;
+    transition: background-position 0.6s ease;
+  }
+  .liquid-glass:hover {
+    border-color: color-mix(in oklab, var(--violet-soft) 48%, rgba(255, 255, 255, 0.2));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+      0 22px 60px -22px color-mix(in oklab, var(--violet-bright) 48%, var(--shadow-strong));
+  }
+  .liquid-glass:focus-within {
+    border-color: var(--violet-soft);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      0 0 0 3px color-mix(in oklab, var(--violet) 26%, transparent),
+      0 20px 55px -22px color-mix(in oklab, var(--violet-bright) 55%, var(--shadow-strong));
+  }
+  [data-theme="light"] .liquid-glass {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.5) 48%, rgba(245, 242, 252, 0.65)),
+      color-mix(in oklab, var(--panel) 60%, transparent);
+    border-color: rgba(124, 58, 237, 0.18);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 0 rgba(124, 58, 237, 0.06),
+      0 18px 45px -26px rgba(34, 20, 80, 0.35);
+  }
+  [data-theme="light"] .input,
+  [data-theme="light"] .textarea,
+  [data-theme="light"] .select {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.62)),
+      color-mix(in oklab, var(--field) 80%, transparent);
+    border-color: rgba(124, 58, 237, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 18px -14px rgba(34, 20, 80, 0.3);
+  }
+
   .modal-shell { animation: modalIn 0.2s ease both; }
-  .dropdown-shell { animation: dropIn 0.16s ease both; transform-origin: top right; }
+  .dropdown-shell {
+    animation: dropIn 0.18s ease both;
+    transform-origin: top right;
+    backdrop-filter: blur(16px) saturate(170%);
+  }
   .section-enter { animation: fadeUp 0.5s ease both; }
 }
 

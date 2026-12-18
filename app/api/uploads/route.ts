@@ -4,8 +4,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { config } from "@/lib/config";
 import { parseProjectOptions, validateVideoFile } from "@/lib/project-options";
+import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/feature-flags";
 import { transcriptionPreflight } from "@/lib/transcribe";
-import { ensureParent, keys, resolveKey, workPath } from "@/lib/storage";
+import { keys, workPath } from "@/lib/storage";
+import { initUploadState, signUploadToken, UPLOAD_CHUNK_SIZE } from "@/lib/upload-session";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import type { PlanId } from "@/lib/config";
 
@@ -30,9 +32,12 @@ export async function POST(req: Request) {
   if (!Number.isInteger(size) || size <= 0) return fail("Invalid file size.");
 
   const options = parseProjectOptions(body, user.plan as PlanId, fileName.replace(/\.[^.]+$/, ""));
+  if (options.aiPrompt && !isFeatureEnabled(FEATURE_KEYS.aiAgent, user.id)) {
+    return fail("AI prompt analysis is turned off.", 403);
+  }
 
   // Stop before a large upload when the transcript step cannot work.
-  const transcriptionIssue = await transcriptionPreflight(Boolean(options.transcript));
+  const transcriptionIssue = await transcriptionPreflight(Boolean(options.transcript), user.id);
   if (transcriptionIssue) return fail(transcriptionIssue, 400);
 
   const id = uid();
@@ -66,12 +71,14 @@ export async function POST(req: Request) {
       now(),
     );
 
-  const target = resolveKey(sourceKey);
-  ensureParent(target);
-  const chunkSize = 6 * 1024 * 1024;
+  const chunkSize = UPLOAD_CHUNK_SIZE;
   if (options.transcript) {
     fs.writeFileSync(workPath(id, "manual-transcript.txt"), options.transcript);
   }
+  // Chunks are written in place at their final offset, so finalize needs no
+  // concatenation pass. A manifest makes interrupted uploads resumable.
+  initUploadState(id, size, chunkSize);
+  const { token, expiresAt } = signUploadToken(id, user.id);
 
   return json(
     {
@@ -80,6 +87,12 @@ export async function POST(req: Request) {
       chunkSize,
       totalChunks: Math.ceil(size / chunkSize),
       transcript: options.transcript || null,
+      // Short-lived signed upload URL: chunks go straight to storage without
+      // relying on the session cookie.
+      uploadUrl: `/api/uploads/${id}`,
+      token,
+      tokenExpiresAt: expiresAt,
+      concurrency: config.uploadParallelism,
     },
     201,
   );

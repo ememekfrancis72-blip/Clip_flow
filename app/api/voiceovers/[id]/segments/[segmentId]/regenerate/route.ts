@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { planFor, type PlanId } from "@/lib/config";
 import { getVoiceoverForUser, listSegments } from "@/lib/voice/core";
 import { regenerateSegment } from "@/lib/voice/process";
+import { isVoiceModeEnabled } from "@/lib/feature-flags";
 
 type Params = { params: Promise<{ id: string; segmentId: string }> };
 
@@ -12,6 +13,9 @@ export async function POST(req: Request, { params }: Params) {
   if (!user) return fail("Unauthorized", 401);
   const { id, segmentId } = await params;
   const voiceover = getVoiceoverForUser(id, user.id);
+  if (!isVoiceModeEnabled(String((voiceover as { mode?: string }).mode ?? "narrator"), user.id)) {
+    return fail("AI voiceover is turned off.", 403);
+  }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const plan = planFor(user.plan as PlanId);
   try {

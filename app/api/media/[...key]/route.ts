@@ -5,15 +5,37 @@ import { resolveKey, verifyUrl } from "@/lib/storage";
 
 const CONTENT_TYPES: Record<string, string> = {
   mp4: "video/mp4",
+  m4v: "video/mp4",
   mov: "video/quicktime",
   webm: "video/webm",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
-  ass: "text/plain",
+  gif: "image/gif",
+  avif: "image/avif",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  flac: "audio/flac",
+  aac: "audio/aac",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  pdf: "application/pdf",
+  txt: "text/plain; charset=utf-8",
+  srt: "text/plain; charset=utf-8",
+  vtt: "text/plain; charset=utf-8",
+  ass: "text/plain; charset=utf-8",
+  json: "application/json; charset=utf-8",
+  csv: "text/plain; charset=utf-8",
+  md: "text/plain; charset=utf-8",
   zip: "application/zip",
 };
+
+// Never serve active browser content (HTML, SVG, scripts) inline from this origin.
+const SAFE_INLINE = /^(video|audio|image\/(jpeg|png|webp|gif|avif)|text\/plain|application\/(pdf|json|zip|octet-stream))/;
 
 export async function GET(req: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key: segments } = await params;
@@ -38,13 +60,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ key: str
 
   const stat = fs.statSync(file);
   const ext = file.split(".").pop()?.toLowerCase() ?? "";
-  const contentType = CONTENT_TYPES[ext] ?? "application/octet-stream";
+  const declared = CONTENT_TYPES[ext] ?? "application/octet-stream";
+  const contentType = SAFE_INLINE.test(declared) ? declared : "application/octet-stream";
   const downloadName = url.searchParams.get("dl");
+  // Strong validator from size + mtime: browsers revalidate with a 304 instead
+  // of downloading a cached clip or thumbnail again.
+  const etag = `"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`;
   const headers: Record<string, string> = {
     "Content-Type": contentType,
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, max-age=3600",
+    ETag: etag,
   };
+  const ifNoneMatch = req.headers.get("if-none-match");
+  if (ifNoneMatch && ifNoneMatch.split(",").some((tag) => tag.trim() === etag || tag.trim() === `W/${etag}`)) {
+    return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": "private, max-age=3600" } });
+  }
   if (downloadName) {
     const safeName = downloadName.replace(/["\\\r\n\t]/g, "").slice(0, 120) || "download";
     headers["Content-Disposition"] = `attachment; filename="${safeName}"`;

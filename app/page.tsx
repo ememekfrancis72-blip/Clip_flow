@@ -31,7 +31,7 @@ const FEATURES = [
   {
     icon: Sparkles,
     title: "AI moment detection",
-    body: "ClipFlow reads the transcript and scores every segment for hooks, emotion and standalone value.",
+    body: "01CLIP reads the transcript and scores every segment for hooks, emotion and standalone value.",
   },
   {
     icon: Scissors,
@@ -67,7 +67,7 @@ const STEPS = [
   },
   {
     title: "AI finds the best moments",
-    body: "ClipFlow transcribes the video, analyses the story and proposes clips with engagement scores.",
+    body: "01CLIP transcribes the video, analyses the story and proposes clips with engagement scores.",
   },
   {
     title: "Edit, reframe and export",
@@ -77,12 +77,12 @@ const STEPS = [
 
 const FAQS = [
   {
-    q: "How does ClipFlow find the best moments?",
-    a: "ClipFlow transcribes your video, then scores each segment for hooks, emotional peaks and standalone meaning. You get suggested clips with start and end times, scores and reasoning. You stay in control and can edit every clip.",
+    q: "How does 01CLIP find the best moments?",
+    a: "01CLIP transcribes your video, then scores each segment for hooks, emotional peaks and standalone meaning. You get suggested clips with start and end times, scores and reasoning. You stay in control and can edit every clip.",
   },
   {
     q: "What video formats can I upload?",
-    a: "MP4, MOV and WebM files up to 500 MB. You can also paste a direct video link or import from YouTube, Twitch and Kick. ClipFlow converts sources with FFmpeg.",
+    a: "MP4, MOV and WebM files up to 500 MB. You can also paste a direct video link or import from YouTube, Twitch and Kick. 01CLIP converts sources with FFmpeg.",
   },
   {
     q: "Do the clips have watermarks?",
@@ -105,7 +105,7 @@ const FAQS = [
 export default async function LandingPage() {
   startInlineWorker();
   const user = await getCurrentUser();
-  const status = providerStatus();
+  const status = providerStatus(user?.id);
   const cfg = getCreditConfig();
   const pricingPlans = [PLANS.free, PLANS.pro, PLANS.premium].map((plan) => ({
     ...plan,
@@ -123,7 +123,7 @@ export default async function LandingPage() {
     <div className="min-h-screen overflow-x-clip">
       <header className="header-blur sticky top-0 z-50 border-b border-line">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link href="/" aria-label="ClipFlow home" className="shrink-0">
+          <Link href="/" aria-label="01CLIP home" className="shrink-0">
             <Logo />
           </Link>
           <nav className="hidden items-center gap-7 md:flex" aria-label="Main navigation">
@@ -168,7 +168,7 @@ export default async function LandingPage() {
               Turn long videos into <span className="grad-text">moments worth sharing.</span>
             </h1>
             <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted sm:text-lg">
-              ClipFlow finds your best moments, reframes them for every platform, and renders
+              01CLIP finds your best moments, reframes them for every platform, and renders
               captioned clips ready to post.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -242,7 +242,7 @@ export default async function LandingPage() {
                 Landscape to portrait, automatically.
               </h2>
               <p className="mt-3 max-w-lg text-base leading-relaxed text-muted">
-                Choose how ClipFlow frames your subject. Every mode keeps the speaker sharp and
+                Choose how 01CLIP frames your subject. Every mode keeps the speaker sharp and
                 centred, so your clips look like they were shot for vertical from the start.
               </p>
               <ul className="mt-6 grid gap-2.5 text-sm text-mist sm:grid-cols-2">
@@ -375,10 +375,10 @@ export default async function LandingPage() {
                   </span>
                   <p className="eyebrow mt-5">Referral programme</p>
                   <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-                    Share ClipFlow. Earn on every payment.
+                    Share 01CLIP. Earn on every payment.
                   </h2>
                   <p className="mt-3 max-w-xl text-base leading-relaxed text-muted">
-                    Invite creators to ClipFlow with your personal link. When someone you refer
+                    Invite creators to 01CLIP with your personal link. When someone you refer
                     upgrades to a paid plan, you earn a commission. Track clicks, earnings and
                     withdrawals in your affiliate dashboard.
                   </p>
@@ -451,7 +451,7 @@ export default async function LandingPage() {
                 Your next clips are in your last video.
               </h2>
               <p className="mx-auto mt-3 max-w-xl text-sm text-muted sm:text-base">
-                Upload a recording and let ClipFlow find the moments worth sharing.
+                Upload a recording and let 01CLIP find the moments worth sharing.
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
                 <Link href={user ? "/dashboard/create" : "/signup"} className="btn btn-primary btn-lg">
@@ -507,7 +507,7 @@ export default async function LandingPage() {
             </div>
           </div>
           <div className="mt-10 flex flex-col gap-2 border-t border-line pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-            <p>© {new Date().getFullYear()} ClipFlow. All rights reserved.</p>
+            <p>© {new Date().getFullYear()} 01CLIP. All rights reserved.</p>
             <p>Made for creators.</p>
           </div>
         </div>

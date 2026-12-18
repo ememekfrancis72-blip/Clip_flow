@@ -5,17 +5,50 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { WeglotProvider } from "@weglot/translate-react/react/next";
 import { Inter } from "next/font/google";
 import { APP_NAME } from "@/lib/config";
+import { SuperlogClient } from "@/components/superlog-client";
 
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_URL || "http://localhost:3002"),
   title: {
     default: `${APP_NAME} — Turn long videos into moments worth sharing`,
     template: `%s · ${APP_NAME}`,
   },
   description:
-    "ClipFlow analyses long videos, finds the moments worth watching, and renders captioned vertical clips ready for every platform.",
+    "01CLIP analyses long videos, finds the moments worth watching, and renders captioned vertical clips ready for every platform.",
   applicationName: APP_NAME,
+  keywords: [
+    "01CLIP",
+    "AI video clipping",
+    "video repurposing",
+    "short clips",
+    "captions",
+    "Smart Reframe",
+  ],
+  openGraph: {
+    type: "website",
+    siteName: APP_NAME,
+    title: `${APP_NAME} — Turn long videos into moments worth sharing`,
+    description:
+      "01CLIP finds your best moments, reframes them for every platform, and renders captioned clips ready to post.",
+    url: "/",
+    images: [
+      {
+        url: "/brand/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "01CLIP — AI video clipping and repurposing",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${APP_NAME} — Turn long videos into moments worth sharing`,
+    description:
+      "01CLIP finds your best moments, reframes them for every platform, and renders captioned clips ready to post.",
+    images: ["/brand/og-image.png"],
+  },
   icons: {
     icon: [
       { url: "/brand/favicon.svg", type: "image/svg+xml" },
@@ -48,6 +81,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-screen antialiased font-sans" style={{ fontFamily: "var(--font-inter), var(--font-sans)" }}>
+        <SuperlogClient />
         <WeglotProvider>
           <LanguageSwitcher />
           <ToastProvider>{children}</ToastProvider>

@@ -150,7 +150,7 @@ export function AffiliateDashboard({ data }: { data: AffiliateDashboardData }) {
   }, [origin, data.affiliate.code, data.affiliate.link]);
 
   const shareText = encodeURIComponent(
-    "Try ClipFlow — turn long videos into short, captioned clips with AI.",
+    "Try 01CLIP — turn long videos into short, captioned clips with AI.",
   );
   const shareUrl = encodeURIComponent(link);
 
@@ -293,7 +293,7 @@ export function AffiliateDashboard({ data }: { data: AffiliateDashboardData }) {
             <Share2 size={14} /> Telegram
           </a>
           <a
-            href={`mailto:?subject=Try%20ClipFlow&body=${shareText}%20${shareUrl}`}
+            href={`mailto:?subject=Try%2001CLIP&body=${shareText}%20${shareUrl}`}
             className="btn btn-secondary btn-sm"
           >
             <Mail size={14} /> Email

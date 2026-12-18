@@ -2,6 +2,7 @@ import { getDb, now, uid } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { parseProjectOptions } from "@/lib/project-options";
+import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/feature-flags";
 import { UNSUPPORTED_SOURCES } from "@/lib/import-video";
 import { enqueueJob, latestJob, startInlineWorker } from "@/lib/queue";
 import { serializeProject, serializeJob } from "@/lib/serialize";
@@ -51,6 +52,9 @@ export async function POST(req: Request) {
     .replace(/\.[^.]+$/, "")
     .slice(0, 90) || "Imported video";
   const options = parseProjectOptions(body, user.plan as PlanId, fallbackTitle);
+  if (options.aiPrompt && !isFeatureEnabled(FEATURE_KEYS.aiAgent, user.id)) {
+    return fail("AI prompt analysis is turned off.", 403);
+  }
   const id = uid();
 
   getDb()

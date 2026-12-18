@@ -1,9 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type PointerEvent } from "react";
 import { ArrowRight, Link2, Upload } from "lucide-react";
 import { cleanPastedUrl, detectSource } from "@/lib/providers/registry";
+
+function trackGlass(event: PointerEvent<HTMLElement>) {
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--glass-x", `${event.clientX - rect.left}px`);
+  el.style.setProperty("--glass-y", `${event.clientY - rect.top}px`);
+  el.style.setProperty("--glass-glow", "0.95");
+  el.style.setProperty("--glass-shift", "0%");
+}
+
+function restGlass(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.style.setProperty("--glass-glow", "0.5");
+  event.currentTarget.style.setProperty("--glass-shift", "115%");
+}
 
 export function HeroForm() {
   const router = useRouter();
@@ -30,7 +44,9 @@ export function HeroForm() {
     <div className="w-full max-w-2xl">
       <form
         onSubmit={submit}
-        className="flex flex-col gap-2 rounded-2xl border border-line bg-panel/90 p-2 shadow-[0_20px_60px_-30px_var(--shadow-strong)] backdrop-blur sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
+        onPointerMove={trackGlass}
+        onPointerLeave={restGlass}
+        className="liquid-glass flex flex-col gap-2 overflow-hidden rounded-2xl p-2 sm:flex-row sm:items-center sm:rounded-full sm:p-1.5"
       >
         <div className="flex flex-1 items-center gap-2 px-3 py-2 sm:py-0">
           <Link2 size={17} className="shrink-0 text-muted" />
@@ -52,7 +68,7 @@ export function HeroForm() {
             autoCorrect="off"
             spellCheck={false}
             placeholder="Paste your video link here..."
-            className="w-full bg-transparent text-base text-mist outline-none placeholder:text-muted/70 sm:text-sm"
+            className="w-full bg-transparent text-base text-mist outline-none placeholder:text-muted sm:text-sm"
             aria-label="Video URL"
           />
         </div>

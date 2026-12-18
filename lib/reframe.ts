@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb, now, uid } from "./db";
@@ -22,7 +22,7 @@ export function faceTrackingAvailable(): boolean {
   if (!fs.existsSync(script)) return false;
   const model = path.join(PROJECT_ROOT, "models", "face_detection_yunet.onnx");
   if (!fs.existsSync(model)) return false;
-  const r = spawnSync(pythonPath(), ["-c", "import onnxruntime, PIL, numpy"], {
+  const r = spawnSync(pythonPath(), ["-c", "import onnxruntime, PIL, numpy, cv2"], {
     encoding: "utf8",
     timeout: 15_000,
   });
@@ -93,7 +93,43 @@ export function latestReframeAnalysis(clipId: string): ReframeAnalysis | null {
   return rowToAnalysis(row);
 }
 
-export function analyzeReframe(
+function runProcess(
+  bin: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<{ status: number | null; stdout: string; stderr: string; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.stdout.on("data", (b: Buffer) => {
+      if (stdout.length < 4 * 1024 * 1024) stdout += b.toString();
+    });
+    child.stderr.on("data", (b: Buffer) => {
+      stderr = (stderr + b.toString()).slice(-8000);
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ status: 1, stdout, stderr: `${stderr}${error.message}`, timedOut });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, stdout, stderr, timedOut });
+    });
+  });
+}
+
+/**
+ * Runs face detection/tracking for one clip. Asynchronous: the previous
+ * spawnSync blocked the whole Node event loop (all HTTP requests) for the
+ * duration of the tracking run.
+ */
+export async function analyzeReframe(
   clipId: string,
   userId: string,
   opts: {
@@ -102,8 +138,9 @@ export function analyzeReframe(
     sensitivity?: string;
     camera?: string;
     preview?: boolean;
+    trackingMode?: string;
   } = {},
-): { ok: boolean; analysis?: ReframeAnalysis; error?: string } {
+): Promise<{ ok: boolean; analysis?: ReframeAnalysis; error?: string }> {
   const clip = getDb()
     .prepare("SELECT * FROM clips WHERE id = ? AND user_id = ?")
     .get(clipId, userId) as ClipRow | undefined;
@@ -119,6 +156,8 @@ export function analyzeReframe(
   const interval = opts.interval ?? 0.5;
   const sensitivity = opts.sensitivity ?? "balanced";
   const camera = opts.camera ?? "smooth";
+  const trackingMode = opts.trackingMode ?? "auto";
+  const modeArg = trackingMode === "speaker" ? "speaker" : trackingMode === "multi" ? "multi" : "auto";
 
   const start = clip.start_time;
   const end = clip.end_time;
@@ -136,19 +175,19 @@ export function analyzeReframe(
     "--aspect", aspect,
     "--sensitivity", sensitivity,
     "--camera", camera,
+    "--mode", modeArg,
     "--output", outJson,
   ];
   if (opts.preview !== false) {
     args.push("--preview-output", previewPath);
   }
 
-  const r = spawnSync(pythonPath(), args, {
-    encoding: "utf8",
-    timeout: 10 * 60_000,
-    maxBuffer: 10 * 1024 * 1024,
-  });
+  const r = await runProcess(pythonPath(), args, 10 * 60_000);
   if (r.status !== 0) {
-    return { ok: false, error: (r.stderr || r.stdout || "Face tracking failed.").slice(-500) };
+    return {
+      ok: false,
+      error: r.timedOut ? "Face tracking timed out." : (r.stderr || r.stdout || "Face tracking failed.").slice(-500),
+    };
   }
   if (!fs.existsSync(outJson)) {
     return { ok: false, error: "Face tracking produced no output." };

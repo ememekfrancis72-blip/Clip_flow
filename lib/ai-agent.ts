@@ -1,6 +1,7 @@
 import { config } from "./config";
 import type { Segment, TranscriptPayload } from "./types";
 import { getDb, now, uid } from "./db";
+import { mapLimit } from "./perf";
 
 export type AiDurationRange =
   | "10-30"
@@ -138,7 +139,7 @@ async function analyzeChunk(params: {
   const lines = chunk.segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text.replace(/\s+/g, " ")}`).join("\n");
   if (!lines.trim()) return { candidates: [], tokens: 0 };
 
-  const system = `You are ClipFlow's AI video moment discovery engine. You analyze transcript segments from a video and find moments that match the user's natural-language request. You must interpret meaning and context, not just keywords. Return only valid JSON matching the provided schema. All timestamps are seconds as numbers and must fall within the chunk's time range. Score each dimension 0-100. Do not fabricate moments that are not supported by the transcript.
+  const system = `You are 01CLIP's AI video moment discovery engine. You analyze transcript segments from a video and find moments that match the user's natural-language request. You must interpret meaning and context, not just keywords. Return only valid JSON matching the provided schema. All timestamps are seconds as numbers and must fall within the chunk's time range. Score each dimension 0-100. Do not fabricate moments that are not supported by the transcript.
 
 Example JSON output:
 {"candidates":[{"start":12.5,"end":57,"title":"Short specific title","description":"One sentence about what happens.","reason":"Why this matches the request.","promptMatch":90,"engagement":80,"emotional":70,"storytelling":75,"hook":85,"context":80,"visual":60}]}`;
@@ -317,31 +318,50 @@ export async function runAiAnalysis(params: {
 
   const allCandidates: AiCandidate[] = [];
   let totalTokens = 0;
-  let previousContext = "";
   let failedChunks = 0;
   let lastError = "";
+  let completed = 0;
 
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i];
-    progress("analysing_segments", Math.round(10 + (70 * i) / Math.max(1, chunks.length)));
-    try {
-      const { candidates, tokens } = await analyzeChunk({
-        chunk,
-        prompt: settings.prompt,
-        settings,
-        range,
-        duration,
-        language: transcript.language,
-        previousContext,
-      });
-      allCandidates.push(...candidates);
-      totalTokens += tokens;
-      const last = candidates[candidates.length - 1];
-      previousContext = last ? `${last.title}: ${last.description}` : previousContext;
-    } catch (err) {
-      failedChunks += 1;
-      lastError = err instanceof Error ? err.message : String(err);
+  // Independent transcript windows are analysed concurrently (bounded), with
+  // one retry per window. The results are merged in window order below.
+  const chunkResults = await mapLimit(chunks, config.analysisConcurrency, async (chunk) => {
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const result = await analyzeChunk({
+          chunk,
+          prompt: settings.prompt,
+          settings,
+          range,
+          duration,
+          language: transcript.language,
+        });
+        completed += 1;
+        progress("analysing_segments", Math.round(10 + (70 * completed) / Math.max(1, chunks.length)));
+        return result;
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 600 + Math.random() * 300));
+      }
     }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  }).catch((err) => {
+    lastError = err instanceof Error ? err.message : String(err);
+    return null;
+  });
+
+  if (chunkResults) {
+    for (let i = 0; i < chunkResults.length; i += 1) {
+      const result = chunkResults[i];
+      if (!result) {
+        failedChunks += 1;
+        continue;
+      }
+      allCandidates.push(...result.candidates);
+      totalTokens += result.tokens;
+    }
+  } else {
+    failedChunks = chunks.length;
   }
 
   if (chunks.length > 0 && failedChunks === chunks.length) {

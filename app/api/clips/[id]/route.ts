@@ -2,7 +2,7 @@ import { getDb, now } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { serializeClip } from "@/lib/serialize";
-import { removeKey } from "@/lib/storage";
+import { removeKey, signUrl } from "@/lib/storage";
 import { enqueueJob, startInlineWorker } from "@/lib/queue";
 import { CAPTION_PRESETS } from "@/lib/subtitles";
 import { planFor, type PlanId } from "@/lib/config";
@@ -32,9 +32,11 @@ export async function GET(req: Request, { params }: Params) {
   const project = getDb()
     .prepare("SELECT * FROM projects WHERE id = ?")
     .get(clip.project_id) as ProjectRow | undefined;
+  const sourceVideoUrl = project?.original_video_key ? signUrl(project.original_video_key) : null;
   return json({
     clip: serializeClip(clip, project?.title),
     project: project ? { id: project.id, title: project.title, duration: project.duration } : null,
+    sourceVideoUrl,
   });
 }
 

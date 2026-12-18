@@ -2,7 +2,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin, json } from "@/lib/api";
 import { DriveError } from "@/lib/google-drive";
 import { createDriveProject, queueDriveImport } from "@/lib/import-actions";
-import { latestJob, startInlineWorker } from "@/lib/queue";
+import { enqueueJob, latestJob, startInlineWorker } from "@/lib/queue";
 import { serializeJob, serializeProject } from "@/lib/serialize";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -24,21 +24,25 @@ export async function POST(req: Request) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return fail("Choose a video from your Drive first.");
 
   try {
-    const { project, reused } = await createDriveProject({ user, fileId, body });
+    const { project, reused, reusedFile } = await createDriveProject({ user, fileId, body });
     if (!reused) {
-      queueDriveImport(user.id, project.id);
+      if (reusedFile) enqueueJob({ type: "process", userId: user.id, projectId: project.id });
+      else queueDriveImport(user.id, project.id);
       startInlineWorker();
     }
     return json(
       {
         project: serializeProject(project),
         job: serializeJob(latestJob(project.id)),
-        reused,
+        reused: reused || reusedFile,
+        reusedFile,
         message: reused
           ? "That Drive file is already importing. Opening the existing project."
-          : `Downloading “${project.title}” from Google Drive, then clipping starts.`,
+          : reusedFile
+            ? `Reusing the Drive copy of “${project.title}” already downloaded, then clipping starts.`
+            : `Downloading “${project.title}” from Google Drive, then clipping starts.`,
       },
-      reused ? 200 : 201,
+      reused || reusedFile ? 200 : 201,
     );
   } catch (error) {
     if (error instanceof DriveError) {

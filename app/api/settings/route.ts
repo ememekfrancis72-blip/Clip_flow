@@ -13,7 +13,7 @@ export async function GET() {
   return json({
     settings,
     logoUrl: settings.logoKey ? signUrl(settings.logoKey) : null,
-    providers: providerStatus(),
+    providers: providerStatus(user.id),
     user,
   });
 }

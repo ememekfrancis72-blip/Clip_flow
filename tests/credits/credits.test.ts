@@ -5,7 +5,6 @@ import fs from "node:fs";
 const dbPath = `/tmp/clipflow-credits-test-${Date.now()}.db`;
 process.env.DATABASE_PATH = dbPath;
 process.env.APP_URL = "https://clipflowtool.fly.dev";
-process.env.ADMIN_EMAILS = "admin@example.com";
 
 const { getDb, uid, now } = require("../../lib/db") as typeof import("../../lib/db");
 const { ensureSubscription } = require("../../lib/auth") as typeof import("../../lib/auth");

@@ -1,12 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { AlertTriangle, FileVideo, Loader2, Upload } from "lucide-react";
+import { AlertTriangle, FileVideo, Loader2, Upload, X } from "lucide-react";
 import { ProgressBar, cx } from "./ui";
 import { formatBytes } from "@/lib/format";
+import {
+  formatEta,
+  formatSpeed,
+  isAbortError,
+  resumableUpload,
+  validateVideoForUpload,
+} from "@/lib/client-upload";
 import { useToast } from "./toast";
-
-const CHUNK_SIZE = 6 * 1024 * 1024;
 
 /**
  * Uploads an authorised copy of an imported video and hands it to the normal
@@ -23,67 +28,90 @@ export function AttachSource({
 }) {
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const uploadIdRef = useRef<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [speed, setSpeed] = useState(0);
+  const [eta, setEta] = useState<number | null>(null);
   const [phase, setPhase] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   function pick(next: File | null) {
     setError(null);
     if (!next) return;
-    if (!/\.(mp4|mov|webm)$/i.test(next.name)) {
-      setError("Unsupported file type. Choose an MP4, MOV or WebM video.");
-      return;
-    }
-    if (next.size > maxUploadMb * 1024 * 1024) {
-      setError(`That file is larger than the ${maxUploadMb} MB limit.`);
-      return;
-    }
     setFile(next);
+  }
+
+  function cancel() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    const uploadId = uploadIdRef.current;
+    uploadIdRef.current = null;
+    if (uploadId) {
+      void fetch(`/api/uploads/${uploadId}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+    }
+    setBusy(false);
+    setProgress(0);
+    setSpeed(0);
+    setEta(null);
+    setPhase("");
+    setError("Upload cancelled. You can try again.");
   }
 
   async function upload() {
     if (!file || busy) return;
+    const invalid = await validateVideoForUpload(file, maxUploadMb);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError(null);
     setProgress(0);
+    setSpeed(0);
+    setEta(null);
     try {
-      setPhase("Preparing the upload…");
-      const initRes = await fetch(`/api/projects/${projectId}/attach`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: file.name, size: file.size, mime: file.type }),
+      const { uploadId } = await resumableUpload({
+        file,
+        signal: controller.signal,
+        onPhase: setPhase,
+        onStats: (stats) => {
+          setProgress(stats.percent);
+          setSpeed(stats.speedBps);
+          setEta(stats.etaSeconds);
+        },
+        init: async () => {
+          const initRes = await fetch(`/api/projects/${projectId}/attach`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fileName: file.name, size: file.size, mime: file.type }),
+            signal: controller.signal,
+          });
+          const init = (await initRes.json().catch(() => ({}))) as {
+            error?: string;
+            uploadId?: string;
+            totalChunks?: number;
+            chunkSize?: number;
+            uploadUrl?: string;
+            token?: string;
+            concurrency?: number;
+          };
+          if (!initRes.ok || !init.uploadId || !init.totalChunks) {
+            throw new Error(init.error || "Could not start the upload.");
+          }
+          return init;
+        },
       });
-      const init = (await initRes.json().catch(() => ({}))) as {
-        error?: string;
-        uploadId?: string;
-        totalChunks?: number;
-      };
-      if (!initRes.ok || !init.uploadId || !init.totalChunks) {
-        throw new Error(init.error || "Could not start the upload.");
-      }
-
-      for (let index = 0; index < init.totalChunks; index += 1) {
-        const start = index * CHUNK_SIZE;
-        const blob = file.slice(start, Math.min(file.size, start + CHUNK_SIZE));
-        setPhase(`Uploading part ${index + 1} of ${init.totalChunks}…`);
-        const res = await fetch(`/api/uploads/${init.uploadId}?index=${index}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/octet-stream" },
-          body: blob,
-        });
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(data.error || `Part ${index + 1} failed to upload.`);
-        }
-        setProgress(Math.round(((index + 1) / init.totalChunks) * 90));
-      }
+      uploadIdRef.current = uploadId;
 
       setPhase("Verifying the video and queueing processing…");
-      setProgress(94);
-      const doneRes = await fetch(`/api/uploads/${init.uploadId}/complete`, { method: "POST" });
+      setProgress(98);
+      const doneRes = await fetch(`/api/uploads/${uploadId}/complete`, { method: "POST", signal: controller.signal });
       const done = (await doneRes.json().catch(() => ({}))) as { error?: string };
       if (!doneRes.ok) throw new Error(done.error || "Upload could not be finalized.");
       setProgress(100);
@@ -94,12 +122,19 @@ export function AttachSource({
       });
       setBusy(false);
       setFile(null);
+      uploadIdRef.current = null;
+      abortRef.current = null;
+      if (input.current) input.current.value = "";
       onDone();
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Upload failed.");
       setBusy(false);
       setProgress(0);
+      setSpeed(0);
+      setEta(null);
       setPhase("");
+      abortRef.current = null;
     }
   }
 
@@ -155,15 +190,24 @@ export function AttachSource({
                 {busy ? "Uploading…" : "Attach & process"}
               </button>
             )}
+            {busy && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={cancel} aria-label="Cancel upload">
+                <X size={14} /> Cancel
+              </button>
+            )}
           </div>
         </div>
         {busy && (
           <div className="mt-3">
-            <div className="flex items-center justify-between text-[0.68rem] text-muted">
-              <span>{phase}</span>
-              <span>{progress}%</span>
+            <div className="flex items-center justify-between gap-2 text-[0.68rem] text-muted">
+              <span className="truncate">{phase}</span>
+              <span>{Math.round(progress)}%</span>
             </div>
             <ProgressBar value={progress} className="mt-1.5 h-1.5" />
+            <div className="mt-1 flex items-center justify-between text-[0.65rem] text-muted">
+              <span>{speed > 0 ? formatSpeed(speed) : ""}</span>
+              <span>{formatEta(eta)}</span>
+            </div>
           </div>
         )}
       </div>

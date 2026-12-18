@@ -69,7 +69,7 @@ export function ClipGrid({ clips, selectable = true, showProject = false, onDele
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `clipflow-export-${Date.now()}.zip`;
+      link.download = `01clip-export-${Date.now()}.zip`;
       document.body.appendChild(link);
       link.click();
       link.remove();

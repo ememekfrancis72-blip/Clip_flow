@@ -28,6 +28,10 @@ const PRESETS = [
   { id: "podcast", label: "Podcast", font: "font-bold", upper: false, bg: "from-[#3a2a12] to-[#161007]", accent: "#FBBF24" },
   { id: "highlight", label: "Highlight", font: "font-extrabold", upper: true, bg: "from-[#3b1d7a] to-[#120a26]", accent: "#8B5CF6" },
   { id: "social", label: "Social Media", font: "font-extrabold", upper: true, bg: "from-[#4a1533] to-[#190610]", accent: "#F472B6" },
+  { id: "neon", label: "Neon", font: "font-extrabold", upper: true, bg: "from-[#0a0a1f] to-[#1a0a2e]", accent: "#FF2D95" },
+  { id: "retro", label: "Retro", font: "font-bold", upper: false, bg: "from-[#3a2a12] to-[#1a1208]", accent: "#F97316" },
+  { id: "cinematic", label: "Cinematic", font: "font-normal", upper: false, bg: "from-[#0f172a] to-[#020617]", accent: "#38BDF8" },
+  { id: "comic", label: "Comic", font: "font-extrabold", upper: false, bg: "from-[#3b2f00] to-[#1a1500]", accent: "#EF4444" },
 ];
 
 export function TemplateStudio({
@@ -134,7 +138,7 @@ export function TemplateStudio({
           <section className="card p-5">
             <h2 className="text-sm font-semibold text-mist">Caption style</h2>
             <p className="mt-1 text-xs text-muted">Used as the default for every new project.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:grid-cols-3">
               {PRESETS.map((preset, index) => {
                 const locked = index >= plan.captionPresets;
                 const active = settings.defaultCaption === preset.id;

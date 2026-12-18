@@ -120,7 +120,7 @@ export default async function DashboardHome() {
   const storageBytes = userStorageBytes(db, user.id);
 
   const firstName = (user.name || user.email).split(/[\s@]/)[0];
-  const status = providerStatus();
+  const status = providerStatus(user.id);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -152,7 +152,7 @@ export default async function DashboardHome() {
             <h2 className="text-lg font-semibold sm:text-xl">Start creating</h2>
             <p className="mt-1 max-w-lg text-sm text-muted">
               Upload a video from your device, import one from a YouTube, Twitch or Kick link, or
-              paste a direct file URL. ClipFlow handles the rest.
+              paste a direct file URL. 01CLIP handles the rest.
             </p>
           </div>
           <Badge tone={status.mode === "ai" ? "violet" : "warning"}>

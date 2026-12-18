@@ -18,6 +18,10 @@ export type Permission =
   | "admin.subscriptions.manage"
   | "admin.credits.view"
   | "admin.credits.adjust"
+  | "admin.affiliate.view"
+  | "admin.affiliate.manage"
+  | "admin.voice.view"
+  | "admin.voice.manage"
   | "admin.ai.view"
   | "admin.ai.manage"
   | "admin.settings.view"
@@ -35,6 +39,10 @@ const ALL_PERMISSIONS: Permission[] = [
   "admin.subscriptions.manage",
   "admin.credits.view",
   "admin.credits.adjust",
+  "admin.affiliate.view",
+  "admin.affiliate.manage",
+  "admin.voice.view",
+  "admin.voice.manage",
   "admin.ai.view",
   "admin.ai.manage",
   "admin.settings.view",

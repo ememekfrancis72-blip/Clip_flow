@@ -182,7 +182,7 @@ export function CreditWallet({
         <div className="relative">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="eyebrow">ClipFlow Credits</p>
+              <p className="eyebrow">01CLIP Credits</p>
               <p className="mt-2 flex items-baseline gap-2">
                 <span className="text-4xl font-bold tracking-tight text-mist sm:text-5xl">
                   {wallet.available.toLocaleString()}

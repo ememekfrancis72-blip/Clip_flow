@@ -20,6 +20,10 @@ export type ProjectOptions = {
   minClipDuration: number | null;
   maxClipDuration: number | null;
   clipDurationExact: boolean;
+  preserveOriginalLanguage: boolean;
+  autoTranslate: boolean;
+  autoDub: boolean;
+  captionLanguage: string;
 };
 
 function parseTimeToSeconds(value: unknown): number | null {
@@ -74,6 +78,12 @@ export function parseProjectOptions(
   let minClipDuration = parseTimeToSeconds(input.minClipDuration ?? input.min_clip_duration);
   let maxClipDuration = parseTimeToSeconds(input.maxClipDuration ?? input.max_clip_duration);
   const clipDurationExact = Boolean(input.clipDurationExact ?? input.clip_duration_exact);
+
+  const preserveOriginalLanguage = input.preserveOriginalLanguage !== false && input.preserve_original_language !== false;
+  const autoTranslate = Boolean(input.autoTranslate ?? input.auto_translate);
+  const autoDub = Boolean(input.autoDub ?? input.auto_dub);
+  const captionLanguage = String(input.captionLanguage ?? input.caption_language ?? "auto").trim() || "auto";
+
   if (clipDurationExact && minClipDuration !== null && maxClipDuration === null) {
     maxClipDuration = minClipDuration;
   }
@@ -95,6 +105,10 @@ export function parseProjectOptions(
     minClipDuration,
     maxClipDuration,
     clipDurationExact,
+    preserveOriginalLanguage,
+    autoTranslate,
+    autoDub,
+    captionLanguage,
   };
 }
 

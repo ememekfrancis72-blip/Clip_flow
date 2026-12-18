@@ -136,7 +136,7 @@ export async function startCheckout(user: { id: string; email: string }, planId:
         currency,
         reference,
         callback_url: `${config.appUrl}/dashboard/subscription`,
-        metadata: { userId: user.id, plan: planId, kind: "subscription", product: `ClipFlow ${planFor(planId).name}` },
+        metadata: { userId: user.id, plan: planId, kind: "subscription", product: `01CLIP ${planFor(planId).name}` },
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

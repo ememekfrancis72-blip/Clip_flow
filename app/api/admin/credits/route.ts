@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
-  if (!canAccessAdmin(user.id)) return fail("Admin access required.", 403);
+  if (!hasPermission(user.id, "admin.credits.view")) return fail("Permission denied.", 403);
   return json(getAdminCreditOverview());
 }
 
@@ -28,14 +28,14 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.action !== "string") return fail("Invalid request body.");
 
+  if ((body.action === "save_settings" || body.action === "save_package" || body.action === "delete_package") && !hasPermission(user.id, "admin.settings.manage")) return fail("Permission denied.", 403);
+  if (body.action === "adjust" && !hasPermission(user.id, "admin.credits.adjust")) return fail("Permission denied.", 403);
   if (body.action === "save_settings") {
     const patch = body.settings as Partial<CreditConfig> | undefined;
     if (!patch || typeof patch !== "object") return fail("Settings are required.");
     const settings = updateCreditConfig(patch, user.id);
     return json({ ok: true, settings });
   }
-  if (body.action === "adjust" && !hasPermission(user.id, "admin.credits.adjust")) return fail("Permission denied.", 403);
-  if ((body.action === "save_settings" || body.action === "save_package" || body.action === "delete_package") && !hasPermission(user.id, "admin.settings.manage")) return fail("Permission denied.", 403);
   if (body.action === "adjust") {
     const targetUserId = String(body.userId ?? "").trim();
     const source = String(body.source ?? "") as CreditSource;

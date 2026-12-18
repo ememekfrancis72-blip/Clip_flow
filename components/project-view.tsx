@@ -58,7 +58,18 @@ type ProjectData = {
   createdAt: string;
 };
 
-type JobData = { id: string; status: string; stage: string; progress: number; error: string | null } | null;
+type JobData = {
+  id: string;
+  type?: string;
+  status: string;
+  stage: string;
+  progress: number;
+  detail?: string | null;
+  etaSeconds?: number | null;
+  attempts?: number;
+  running?: boolean;
+  error: string | null;
+} | null;
 type ClipApi = ClipData & { settings: Record<string, unknown> };
 
 const PLATFORM_ICON: Record<Platform, typeof Youtube> = {
@@ -69,16 +80,30 @@ const PLATFORM_ICON: Record<Platform, typeof Youtube> = {
 
 const STAGES = [
   { id: "importing", label: "Importing source" },
-  { id: "analyzing", label: "Analysing video" },
-  { id: "transcribing", label: "Transcribing audio" },
-  { id: "finding_moments", label: "Finding moments" },
-  { id: "rendering", label: "Rendering clips" },
-  { id: "completed", label: "Completed" },
+  { id: "downloading", label: "Downloading video" },
+  { id: "verifying_file", label: "Preparing video" },
+  { id: "analyzing", label: "Checking video & cache" },
+  { id: "extracting_audio", label: "Extracting audio" },
+  { id: "transcribing", label: "Transcribing speech" },
+  { id: "analyzing_audio", label: "Analyzing audio & speakers" },
+  { id: "finding_moments", label: "Finding interesting moments" },
+  { id: "rendering", label: "Generating clips & captions" },
+  { id: "finalizing", label: "Finalizing results" },
 ];
 
-export function ProjectView({ projectId, providers, maxUploadMb }: {
+function formatEta(seconds: number) {
+  const s = Math.max(1, Math.round(seconds));
+  if (s < 60) return `${s}s left`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (m < 60) return `${m}m ${rem}s left`;
+  return `${Math.floor(m / 60)}h ${m % 60}m left`;
+}
+
+export function ProjectView({ projectId, providers, maxUploadMb, aiAgent }: {
   projectId: string;
   maxUploadMb: number;
+  aiAgent?: boolean;
   providers: { transcription: string; moments: string; workerMode: string };
 }) {
   const toast = useToast();
@@ -94,7 +119,37 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
   const [busy, setBusy] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [pollNonce, setPollNonce] = useState(0);
+  const [eta, setEta] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const etaSample = useRef<{ progress: number; at: number } | null>(null);
+
+  // ETA from measured progress between polls: only shown once there is a real
+  // positive rate, never invented from a fixed guess.
+  useEffect(() => {
+    const job = data?.job;
+    if (!job || !["queued", "processing"].includes(job.status)) {
+      etaSample.current = null;
+      setEta(null);
+      return;
+    }
+    if (typeof job.etaSeconds === "number" && job.etaSeconds > 0) {
+      setEta(job.etaSeconds);
+      return;
+    }
+    const nowMs = Date.now();
+    const prev = etaSample.current;
+    const progress = job.progress;
+    if (!prev || progress < prev.progress) {
+      etaSample.current = { progress, at: nowMs };
+      return;
+    }
+    if (progress > prev.progress && nowMs - prev.at > 500) {
+      const rate = (progress - prev.progress) / ((nowMs - prev.at) / 1000);
+      if (rate > 0) setEta((100 - progress) / rate);
+      etaSample.current = { progress, at: nowMs };
+    }
+  }, [data?.job]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -218,6 +273,22 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
     }
   }
 
+  async function cancelProcessing() {
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/cancel`, { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok && res.status !== 409) throw new Error(body.error || "Could not cancel processing.");
+      toast.push({ title: "Cancellation requested", description: "The job stops at the next safe point." });
+      setPollNonce((n) => n + 1);
+      await load();
+    } catch (err) {
+      toast.push({ title: "Cancel failed", description: err instanceof Error ? err.message : undefined, tone: "error" });
+    } finally {
+      setCancelling(false);
+    }
+  }
+
   async function removeProject() {
     if (!window.confirm("Delete this project and all of its clips? This cannot be undone.")) return;
     setBusy(true);
@@ -249,7 +320,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `clipflow-${data.project.title.replace(/[^\w-]+/g, "-").slice(0, 40) || "clips"}.zip`;
+      link.download = `01clip-${data.project.title.replace(/[^\w-]+/g, "-").slice(0, 40) || "clips"}.zip`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -306,9 +377,19 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
     : project.sourceType === "url"
       ? "Imported URL"
       : "Uploaded file";
-  const currentStage = job?.stage ?? project.status;
-  const stageIndex = STAGES.findIndex((stage) => stage.id === currentStage);
+  const stageAlias: Record<string, string> = {
+    queued: "importing",
+    preparing: "analyzing",
+    searching: "finding_moments",
+    processing: "analyzing",
+    retrying: job?.stage ?? "analyzing",
+    completed: "finalizing",
+  };
+  const rawStage = job?.stage ?? project.status;
+  const currentStage = stageAlias[rawStage] ?? rawStage;
+  const stageIndex = Math.max(0, STAGES.findIndex((stage) => stage.id === currentStage));
   const progress = job?.progress ?? (completed ? 100 : 0);
+  const cancellingNow = /^cancelling/i.test(project.error ?? "");
   const renderedClips = clips.filter((clip) => clip.videoUrl);
 
   return (
@@ -351,6 +432,11 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {active && (
+            <button type="button" onClick={cancelProcessing} disabled={cancelling} className="btn btn-secondary btn-sm">
+              {cancelling ? <Spinner /> : <AlertTriangle size={14} />} Cancel processing
+            </button>
+          )}
           {renderedClips.length > 0 && (
             <button type="button" onClick={downloadAll} disabled={zipping} className="btn btn-secondary btn-sm">
               {zipping ? <Spinner /> : <Download size={15} />} Download all
@@ -385,7 +471,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
               <div>
                 <h2 className="text-sm font-semibold text-mist">Waiting for media</h2>
                 <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-                  ClipFlow checked this {platform ? PLATFORM_LABEL[platform] : "platform"} link with the
+                  01CLIP checked this {platform ? PLATFORM_LABEL[platform] : "platform"} link with the
                   platform&apos;s own API. The media itself cannot be retrieved through an authorised
                   automated method, so attach a copy you own or are authorised to use to continue.
                 </p>
@@ -426,7 +512,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
                   <p className="text-xs font-semibold text-mist">Twitch clip download</p>
                   <p className="mt-1 text-[0.68rem] leading-relaxed text-muted">
                     Twitch&apos;s official endpoint only returns clips for the channel owner or an
-                    authorised editor, so ClipFlow needs your account connection.
+                    authorised editor, so 01CLIP needs your account connection.
                   </p>
                   {data.twitch?.configured ? (
                     <a
@@ -449,7 +535,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
 
           <p className="mt-3 flex items-start gap-1.5 text-[0.66rem] leading-relaxed text-muted/80">
             <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-            Nothing is charged until the file is verified and processing starts. ClipFlow never
+            Nothing is charged until the file is verified and processing starts. 01CLIP never
             records live streams, bypasses DRM or downloads protected media.
           </p>
         </div>
@@ -464,13 +550,26 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
                 {project.status === "queued" ? "Queued for processing" : "Processing your video"}
               </h2>
             </div>
-            <span className="text-xs font-semibold text-muted">{Math.round(progress)}%</span>
+            <div className="flex items-center gap-3 text-xs font-semibold text-muted">
+              {job?.detail && <span className="font-normal">{job.detail}</span>}
+              {eta !== null && progress < 100 && <span className="font-normal">· {formatEta(eta)}</span>}
+              <span className="text-mist">{Math.round(progress)}%</span>
+            </div>
           </div>
           <ProgressBar value={progress} className="mt-3" />
-          <ol className="mt-5 grid gap-2 sm:grid-cols-3">
-            {STAGES.slice(0, 5).map((stage, index) => {
-              const done = stageIndex > index || completed;
-              const current = stageIndex === index && active;
+          <p className="mt-2 text-[0.7rem] text-muted">
+            {cancellingNow
+              ? "Cancelling — waiting for the current step to stop safely…"
+              : project.status === "queued"
+                ? "Waiting in the queue. Jobs run in priority order and start automatically."
+                : "Live progress from the backend worker. You can leave this page and come back — the job keeps running."}
+          </p>
+          <ol className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {STAGES.map((stage, index) => {
+              // Transcription and audio analysis run at the same time.
+              const parallelCurrent = currentStage === "analyzing_audio" && stage.id === "transcribing";
+              const done = (stageIndex > index || completed) && !parallelCurrent;
+              const current = (stageIndex === index || parallelCurrent) && active;
               return (
                 <li
                   key={stage.id}
@@ -548,7 +647,7 @@ export function ProjectView({ projectId, providers, maxUploadMb }: {
         />
       )}
 
-      {completed && (
+      {completed && aiAgent && (
         <AiClipPanel projectId={projectId} initialPrompt={project.aiPrompt} />
       )}
 

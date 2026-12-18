@@ -1,10 +1,10 @@
-# ClipFlow
+# 01CLIP
 
 AI-assisted video clipping and repurposing. Upload a long video (or import a direct URL), get
 transcribed, scored, captioned vertical clips rendered as real MP4 files — then edit and download
 them. Built as a self-contained SaaS app: Next.js 16, TypeScript, SQLite, FFmpeg.
 
-> Product name is configurable with `NEXT_PUBLIC_APP_NAME`. The default UI copy says “ClipFlow”.
+> The product brand is **01CLIP** across the UI, metadata, emails, app icons, and social previews. Internal identifiers such as cookie names, database files, API routes and environment variable names still use `clipflow` so existing deployments keep working.
 
 ---
 
@@ -47,7 +47,7 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 
 | Area | Implementation |
 | --- | --- |
-| Auth | Email + password, scrypt hashes, http-only signed session cookies, password reset tokens, per-user isolation |
+| Auth | Supabase Auth for email + password sign-up, sign-in and password reset; http-only signed session cookies and per-user isolation in the app |
 | Uploads | MP4/MOV/WebM, size + MIME validation, 6 MB resumable chunks, progress, ffprobe metadata, cover thumbnail |
 | Sources | Three import tabs (link / cloud storage / upload), a 20-platform detection registry, Google Drive import with the official API, direct `http(s)` video URLs (SSRF guarded), and honest per-source availability states |
 | Transcription | OpenAI verbose transcription with word timestamps (chunked for long audio), local Whisper CLI adapter, or manual SRT/VTT/plain text |
@@ -56,6 +56,7 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 | Captions | Six presets, active-word highlight, position/size/colour/highlight colour, editable text override |
 | Editor | Trim, captions, aspect, resolution, framing, fill mode, audio, watermark; re-renders through the queue |
 | Library | Search, sort, multi-select, individual download, ZIP export, delete, re-render |
+| File Manager | `/dashboard/files`: browse, preview, upload, rename, move between folders, duplicate, trash/restore, permanent delete, clear a project, cleanup suggestions (unused, duplicates, temp, abandoned, unlinked, large) and storage usage. Reuses the existing storage folders and SQLite tables; adds only `fm_folders` and `fm_files` metadata tables. |
 | Background jobs | SQLite-backed queue with stages and progress; survives page refresh; resumes after restart; external-worker adapter |
 | Billing | Plans/credits, usage ledger, Paystack checkout + signature-verified webhook (disabled without keys) |
 | Security | Signed expiring media URLs, ownership checks, rate limits, same-origin checks, server-only secrets |
@@ -64,7 +65,7 @@ Smart face tracking and auto-reframing are implemented in the Python worker
 (`scripts/face_track.py`, see `requirements-face.txt`); without the model/venv the editor falls back
 to a centre crop with a clear status. Deliberately **not** implemented (and labelled in-app): speaker
 diarization, b-roll insertion, noise reduction, email delivery, Dropbox/OneDrive/Box/Frame.io import, self-serve
-billing portal, automatic YouTube/Kick media retrieval and Twitch VOD download (no authorised API
+billing portal, automatic YouTube/Kick media retrieval (YouTube needs a `VOIDDL_KEY`, Kick has no API) and Twitch VOD download (no authorised API
 exists for those).
 
 ## Import from link
@@ -77,7 +78,7 @@ adapter under `lib/providers/`:
 | Google Drive (file / open / uc links, connected account) | Drive API v3 with `drive.readonly` | Full import: metadata, `capabilities.canDownload` check, size check, then an authorised server-side download in a background job. Needs `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` and the `<APP_URL>/api/import/google/callback` redirect URI. |
 | Direct video file URL (`mp4`, `mov`, `webm`, `m4v`, `mkv`) | None | Fetched server-side with DNS/IP, redirect, content-type and size guards, then FFprobe inspects the file. |
 | Vimeo, TikTok, Instagram, Facebook, X, Dailymotion, Loom, Streamable, Wistia, Vidyard, Zoom, Box, Frame.io, Google Photos, podcast RSS | — | Detected and labelled honestly, but no authorised media retrieval is implemented yet. The UI shows "detection only", "planned" or "unsupported" and asks for the original file. |
-| YouTube (watch, youtu.be, Shorts, live) | Data API with `YOUTUBE_API_KEY`; public oEmbed without it | None: official APIs never return the file. The project waits at `awaiting_authorized_media` for an attached copy. |
+| YouTube (watch, youtu.be, Shorts, live) | Data API with `YOUTUBE_API_KEY`; public oEmbed without it | With `VOIDDL_KEY`: metadata and media fetched through the VOIDDL extractor API (https://voiddl.app/docs), then processed normally. Without the key: metadata only, waits at `awaiting_authorized_media` for an attached copy. |
 | Twitch clips | Helix (`TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`) | Official `GET /helix/clips/downloads` after the channel owner/editor connects via OAuth (`channel:manage:clips` / `editor:manage:clips`). Downloaded by the worker and processed normally. |
 | Twitch VODs / channels / live | Helix | Not available: no official VOD download endpoint; live streams are never recorded. |
 | Kick (channel, video, clip) | Detection only (no public VOD/clip API) | None; upload the file from your Kick Creator Dashboard. |
@@ -91,9 +92,12 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NEXT_PUBLIC_APP_NAME` | `ClipFlow` | Display name |
+| `NEXT_PUBLIC_APP_NAME` | ignored | Deprecated; the visible brand is fixed to 01CLIP |
 | `APP_URL` | `http://localhost:3002` | Base URL for billing redirects / reset links |
 | `SESSION_SECRET` | auto-generated to `data/.clipflow-secret` | Session cookie + media signing |
+| `SUPABASE_URL` | — | Supabase project URL for Auth |
+| `SUPABASE_PUBLISHABLE_KEY` | — | Supabase publishable (anon) key for Auth; server-only |
+| `SUPABASE_SECRET_KEY` | — | Supabase secret (service role) key for Auth admin calls; server-only |
 | `SIGNING_SECRET` | falls back to `SESSION_SECRET` | Media URL signing |
 | `OPENAI_API_KEY` | — | Transcription + LLM moment detection |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Moment-ranking model |
@@ -106,6 +110,7 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 | `WORKER_SECRET` | — | Bearer token for `POST /api/worker/run` |
 | `PAYSTACK_SECRET_KEY` | — | Pro checkout + webhook verification |
 | `YOUTUBE_API_KEY` | — | YouTube metadata: duration, privacy, live status (oEmbed is used without it) |
+| `VOIDDL_KEY` | — | VOIDDL API key (https://voiddl.app/docs) for YouTube media import; without it YouTube stays metadata-only |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` | — | Twitch Helix metadata + the official clip-download OAuth flow |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google sign-in (OAuth 2.0 + OIDC). See *Google sign-in* below. |
 | `PAYSTACK_PLAN_AMOUNT_NGN` | `25000` | Fallback Pro price in major currency units (live price is editable in Admin → Credits) |
@@ -118,9 +123,24 @@ not Workers/R2 — see `ENVIRONMENT_REPORT.md`).
 
 Never commit `.env.local`. Keys are only read on the server.
 
+## Supabase Auth
+
+Email/password sign-up, sign-in, password change and password reset go through Supabase Auth.
+The app still stores its own data (projects, clips, credits, plans) in SQLite and issues its own
+http-only session cookie after Supabase verifies the user. The Supabase user is linked to a local
+`users` row by email. Existing accounts with a local scrypt password are moved to Supabase
+Auth automatically on their next sign-in or password change. Google sign-in keeps using the
+app's existing OAuth flow.
+
+Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` in `.env.local` (or
+project/Fly secrets). Email confirmation must be enabled or disabled as you prefer; sign-up
+creates a confirmed Supabase user through the admin API.
+
+In Supabase: Project Settings → API Keys → copy the project URL, publishable key and secret key.
+
 ## Google sign-in
 
-Sign-in uses Google OAuth 2.0 with OpenID Connect on top of ClipFlow's existing account store.
+Sign-in uses Google OAuth 2.0 with OpenID Connect on top of 01CLIP's existing account store.
 There is no second identity system: a Google identity is linked to a `users` row, and the same
 session cookie is issued as for password sign-in. First-time users get a profile row, default
 settings and a free subscription; later sign-ins only fill blank name/avatar fields, never

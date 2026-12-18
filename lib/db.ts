@@ -159,11 +159,86 @@ function init(): DatabaseSync {
       progress INTEGER NOT NULL DEFAULT 0,
       error_message TEXT,
       attempts INTEGER NOT NULL DEFAULT 0,
+      priority INTEGER NOT NULL DEFAULT 0,
+      run_after TEXT,
+      cancel_requested INTEGER NOT NULL DEFAULT 0,
+      detail TEXT,
+      eta_seconds INTEGER,
+      worker_id TEXT,
+      heartbeat_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_jobs_status ON processing_jobs(status, created_at);
+
+    -- Reusable analysis results (transcript, audio features, moments) keyed by
+    -- a video content fingerprint and the analysis configuration.
+    CREATE TABLE IF NOT EXISTS analysis_cache (
+      cache_key TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      video_fingerprint TEXT NOT NULL,
+      config_hash TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_analysis_cache_expires ON analysis_cache(expires_at);
+
+    CREATE TABLE IF NOT EXISTS worker_heartbeats (
+      worker_id TEXT PRIMARY KEY,
+      mode TEXT NOT NULL DEFAULT 'inline',
+      pid INTEGER,
+      active_jobs INTEGER NOT NULL DEFAULT 0,
+      queue_depth INTEGER NOT NULL DEFAULT 0,
+      rss_mb REAL,
+      load1 REAL,
+      last_seen_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_jobs_project ON processing_jobs(project_id);
+
+    -- One row per Fly -> Modal submission attempt. Fly remains the status
+    -- authority; the worker can only send signed progress/result callbacks.
+    CREATE TABLE IF NOT EXISTS modal_attempts (
+      id TEXT PRIMARY KEY,
+      job_id TEXT NOT NULL REFERENCES processing_jobs(id) ON DELETE CASCADE,
+      attempt INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'dispatching',
+      modal_call_id TEXT,
+      spec_json TEXT NOT NULL,
+      outputs_json TEXT NOT NULL,
+      last_seq INTEGER NOT NULL DEFAULT 0,
+      stage TEXT,
+      progress INTEGER NOT NULL DEFAULT 0,
+      detail TEXT,
+      eta_seconds INTEGER,
+      cancel_requested INTEGER NOT NULL DEFAULT 0,
+      submit_after TEXT,
+      submit_errors INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      result_json TEXT,
+      created_at TEXT NOT NULL,
+      submitted_at TEXT,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT,
+      expires_at TEXT NOT NULL,
+      UNIQUE (job_id, attempt)
+    );
+    CREATE INDEX IF NOT EXISTS idx_modal_attempts_job ON modal_attempts(job_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_modal_attempts_status ON modal_attempts(status, expires_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_modal_one_active_attempt
+      ON modal_attempts(job_id)
+      WHERE status IN ('dispatching', 'submitted', 'running');
+
+    CREATE TABLE IF NOT EXISTS modal_outputs (
+      attempt_id TEXT NOT NULL REFERENCES modal_attempts(id) ON DELETE CASCADE,
+      output_id TEXT NOT NULL,
+      storage_key TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (attempt_id, output_id)
+    );
 
     CREATE TABLE IF NOT EXISTS exports (
       id TEXT PRIMARY KEY,
@@ -679,6 +754,37 @@ function init(): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS idx_voiceovers_user ON voiceovers(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_voiceover_segments_vo ON voiceover_segments(voiceover_id, idx);
+
+    -- File Manager: user folders and metadata overlay for storage files ------ 
+    -- Files stay in their existing storage locations; these tables only hold
+    -- folders, custom display names, move/trash state and restore pointers.
+    CREATE TABLE IF NOT EXISTS fm_folders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (user_id, name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fm_folders_user ON fm_folders(user_id, name);
+
+    CREATE TABLE IF NOT EXISTS fm_files (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      storage_key TEXT NOT NULL UNIQUE,
+      display_name TEXT,
+      folder_id TEXT REFERENCES fm_folders(id) ON DELETE SET NULL,
+      trashed_at TEXT,
+      original_key TEXT,
+      original_name TEXT,
+      ref_table TEXT,
+      ref_id TEXT,
+      ref_column TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_fm_files_user ON fm_files(user_id, trashed_at);
+    CREATE INDEX IF NOT EXISTS idx_fm_files_folder ON fm_files(folder_id);
   `);
   migrate(db);
   initAdminTables(db);
@@ -688,7 +794,17 @@ function init(): DatabaseSync {
 /** Adds columns introduced after the first release without dropping data. */
 function migrate(db: DatabaseSync) {
   const tables: Record<string, Array<[string, string]>> = {
-    processing_jobs: [["analysis_id", "TEXT"], ["voiceover_id", "TEXT"]],
+    processing_jobs: [
+      ["analysis_id", "TEXT"],
+      ["voiceover_id", "TEXT"],
+      ["priority", "INTEGER NOT NULL DEFAULT 0"],
+      ["run_after", "TEXT"],
+      ["cancel_requested", "INTEGER NOT NULL DEFAULT 0"],
+      ["detail", "TEXT"],
+      ["eta_seconds", "INTEGER"],
+      ["worker_id", "TEXT"],
+      ["heartbeat_at", "TEXT"],
+    ],
     projects: [
       ["ai_prompt", "TEXT"],
       ["ai_settings", "TEXT"],
@@ -730,6 +846,10 @@ function migrate(db: DatabaseSync) {
       if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
     }
   }
+  // Index on columns that may only exist after the migration above.
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_jobs_schedule ON processing_jobs(status, run_after, priority, created_at)",
+  );
 }
 
 function initAdminTables(db: DatabaseSync) {
@@ -815,6 +935,9 @@ function initAdminTables(db: DatabaseSync) {
     ["smart_reframe_advanced", "Advanced Smart Reframe", "Advanced reframe options", 0, JSON.stringify(["founder"]), 1],
     ["premium_export_beta", "Premium Export Beta", "Premium export options", 0, JSON.stringify(["founder"]), 1],
     ["experimental_models", "Experimental AI Models", "Experimental AI models", 0, JSON.stringify(["founder"]), 1],
+    ["ai_analysis", "AI Analysis Provider", "AI model for moment detection. When off, 01CLIP falls back to transcript heuristics.", 1, JSON.stringify([]), 0],
+    ["ai_transcription", "AI Transcription Provider", "Automatic speech-to-text. When off, users must paste a transcript.", 1, JSON.stringify([]), 0],
+    ["ai_agent", "AI Clip Agent", "Prompt-driven AI analysis and clip generation on the create and project pages.", 1, JSON.stringify([]), 0],
   ];
   const insertFlag = db.prepare(
     "INSERT OR IGNORE INTO feature_flags (key, name, description, enabled, allowed_roles, beta, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",

@@ -11,6 +11,7 @@ storage
 bin
 .env
 .env.local
+.env.development.local
 *.log
 tsconfig.tsbuildinfo
 next-env.d.ts
@@ -30,3 +31,4 @@ weglot/metadata-*/
 weglot/*.log
 
 .eval-credits
+.eval-modal

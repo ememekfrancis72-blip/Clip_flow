@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Logo } from "@/components/ui";
 
-export const metadata = { title: "Privacy Policy — ClipFlow" };
+export const metadata = { title: "Privacy Policy" };
 
 export default function PrivacyPage() {
   return (
@@ -27,7 +27,7 @@ export default function PrivacyPage() {
           <h2 className="text-base font-semibold text-mist">Google sign-in</h2>
           <p className="mt-2">
             When you continue with Google, Google shares your verified email address, name, profile
-            picture and account identifier with ClipFlow. ClipFlow stores the identifier to recognise
+            picture and account identifier with 01CLIP. 01CLIP stores the identifier to recognise
             your account on later visits. It never receives your Google password and does not post
             anything to your Google account.
           </p>
@@ -36,7 +36,7 @@ export default function PrivacyPage() {
           <h2 className="text-base font-semibold text-mist">How we use it</h2>
           <p className="mt-2">
             To run the clipping pipeline, show your projects and clips, apply your plan limits and
-            keep your account secure. Media is processed on the server that hosts your ClipFlow
+            keep your account secure. Media is processed on the server that hosts your 01CLIP
             instance. Depending on configuration, transcription and moment detection may call an
             external AI provider; the workspace always shows which mode is active.
           </p>

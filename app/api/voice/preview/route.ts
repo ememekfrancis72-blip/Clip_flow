@@ -3,10 +3,14 @@ import { getCurrentUser } from "@/lib/auth";
 import { getOrCreatePreview } from "@/lib/voice/providers";
 import { signUrl } from "@/lib/storage";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/feature-flags";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isFeatureEnabled(FEATURE_KEYS.voiceoverBeta, user.id)) {
+    return Response.json({ error: "AI voiceover is turned off." }, { status: 403 });
+  }
   const rl = rateLimit(`voice-preview:${user.id}:${clientIp(req)}`, 30, 60_000);
   if (!rl.ok) return Response.json({ error: "Too many preview requests. Try again shortly." }, { status: 429, headers: { "Retry-After": String(rl.retryAfter) } });
   const url = new URL(req.url);

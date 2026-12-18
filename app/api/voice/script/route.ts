@@ -2,11 +2,15 @@ import { fail, isSameOrigin, json } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { planFor, type PlanId } from "@/lib/config";
 import { chargeScriptGeneration, canUseScriptGeneration, generateNarratorScript, generateExplainerScript } from "@/lib/voice/core";
+import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/feature-flags";
 
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
   const user = await getCurrentUser();
   if (!user) return fail("Unauthorized", 401);
+  if (!isFeatureEnabled(FEATURE_KEYS.voiceoverBeta, user.id)) {
+    return fail("AI voiceover is turned off.", 403);
+  }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return fail("Invalid request body.");
   const mode = String(body.mode ?? "narrator");

@@ -2,6 +2,7 @@ import { fail, isSameOrigin, json } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { planFor, type PlanId } from "@/lib/config";
 import { createVoiceover } from "@/lib/voice/core";
+import { isVoiceModeEnabled } from "@/lib/feature-flags";
 
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
@@ -10,6 +11,12 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { items?: unknown[] } | null;
   if (!body || !Array.isArray(body.items) || !body.items.length) return fail("Provide an items array.");
   if (body.items.length > 20) return fail("Batch size is limited to 20 items.");
+  for (const raw of body.items) {
+    const mode = String(((raw ?? {}) as Record<string, unknown>).mode ?? "narrator");
+    if (!isVoiceModeEnabled(mode, user.id)) {
+      return fail(mode === "dub" ? "AI dubbing is turned off." : "AI voiceover is turned off.", 403);
+    }
+  }
   const plan = planFor(user.plan as PlanId);
   const results: unknown[] = [];
   const errors: unknown[] = [];

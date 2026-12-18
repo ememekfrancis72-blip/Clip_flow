@@ -5,11 +5,13 @@ import { fail, isSameOrigin, json } from "@/lib/api";
 import { config } from "@/lib/config";
 import { validateVideoFile } from "@/lib/project-options";
 import { keys, resolveKey } from "@/lib/storage";
+import { initUploadState, signUploadToken, UPLOAD_CHUNK_SIZE } from "@/lib/upload-session";
+import { workPath } from "@/lib/storage";
 import type { ProjectRow } from "@/lib/types";
 
 type Params = { params: Promise<{ id: string }> };
 
-const CHUNK_SIZE = 6 * 1024 * 1024;
+const CHUNK_SIZE = UPLOAD_CHUNK_SIZE;
 
 /**
  * Starts an authorised-file upload for an imported link. The chunks then go to
@@ -58,10 +60,22 @@ export async function POST(req: Request, { params }: Params) {
     )
     .run(sourceKey, size, now(), id);
 
+  // A new attach session starts a fresh manifest and clears stale work files.
+  try {
+    fs.rmSync(workPath(id, "upload-state.json"), { force: true });
+  } catch {
+    /* ignore */
+  }
+  initUploadState(id, size, CHUNK_SIZE);
+  const { token, expiresAt } = signUploadToken(id, user.id);
   return json({
     uploadId: id,
     projectId: id,
     chunkSize: CHUNK_SIZE,
     totalChunks: Math.ceil(size / CHUNK_SIZE),
+    uploadUrl: `/api/uploads/${id}`,
+    token,
+    tokenExpiresAt: expiresAt,
+    concurrency: config.uploadParallelism,
   });
 }

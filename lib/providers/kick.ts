@@ -1,7 +1,7 @@
 import type { Provider } from "./types";
 
 export const KICK_LIMITATION =
-  "Kick's official public API (docs.kick.com) covers users, channels, chat, livestreams, rewards and ads, but it has no VOD or clip metadata or download endpoints. Kick only offers downloads from your own Creator Dashboard (Studio → VODs), so ClipFlow cannot retrieve this video programmatically. Download the VOD or clip there and attach the file below.";
+  "Kick's official public API (docs.kick.com) covers users, channels, chat, livestreams, rewards and ads, but it has no VOD or clip metadata or download endpoints. Kick only offers downloads from your own Creator Dashboard (Studio → VODs), so 01CLIP cannot retrieve this video programmatically. Download the VOD or clip there and attach the file below.";
 
 /**
  * Kick is detection-only: there is no authorized public API for the media or

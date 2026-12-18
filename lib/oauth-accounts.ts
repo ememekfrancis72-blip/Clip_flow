@@ -100,7 +100,11 @@ export function hasPassword(userId: string): boolean {
   const row = getDb().prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as
     | { password_hash: string }
     | undefined;
-  return Boolean(row && row.password_hash.startsWith("scrypt$"));
+  return Boolean(
+    row &&
+      (row.password_hash.startsWith("scrypt$") ||
+        row.password_hash.startsWith("supabase$")),
+  );
 }
 
 export { NO_PASSWORD };

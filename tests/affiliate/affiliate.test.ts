@@ -5,7 +5,6 @@ import fs from "node:fs";
 const dbPath = `/tmp/clipflow-affiliate-test-${Date.now()}.db`;
 process.env.DATABASE_PATH = dbPath;
 process.env.APP_URL = "https://clipflowtool.fly.dev";
-process.env.ADMIN_EMAILS = "admin@example.com";
 
 const { getDb, uid, now } = require("../../lib/db") as typeof import("../../lib/db");
 const { ensureSubscription } = require("../../lib/auth") as typeof import("../../lib/auth");
@@ -201,10 +200,14 @@ function run() {
   assert.ok(txCount.c >= 6);
   console.log("PASS 13 - immutable transaction ledger populated");
 
-  // 14. Admin authorisation helper.
-  assert.equal(aff.isAdminEmail("admin@example.com"), true);
-  assert.equal(aff.isAdminEmail("random@example.com"), false);
-  console.log("PASS 14 - admin email authorisation works");
+  // 14. Admin authorisation uses role permissions.
+  const ent = require("../../lib/entitlements") as typeof import("../../lib/entitlements");
+  const adminId = createUser("admin@example.com", "Admin");
+  db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(adminId);
+  const randomId = createUser("random@example.com", "Random");
+  assert.equal(ent.hasPermission(adminId, "admin.affiliate.view"), true);
+  assert.equal(ent.hasPermission(randomId, "admin.affiliate.view"), false);
+  console.log("PASS 14 - admin role permissions work");
 
   // 15. Payment application hook creates the commission (and only once).
   const billing = require("../../lib/billing") as typeof import("../../lib/billing");

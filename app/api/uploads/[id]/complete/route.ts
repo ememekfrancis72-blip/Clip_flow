@@ -7,11 +7,17 @@ import { probe, makeThumbnail } from "@/lib/ffmpeg";
 import { parseManualTranscript } from "@/lib/transcribe";
 import { saveTranscript } from "@/lib/pipeline";
 import { enqueueJob, startInlineWorker } from "@/lib/queue";
+import {
+  assembleLegacyParts,
+  legacyPartsDir,
+  readUploadState,
+  UPLOAD_CHUNK_SIZE,
+  UploadWriteError,
+} from "@/lib/upload-session";
+import { logStage } from "@/lib/perf";
 import type { ProjectRow } from "@/lib/types";
 
 type Params = { params: Promise<{ id: string }> };
-
-const CHUNK_SIZE = 6 * 1024 * 1024;
 
 export async function POST(req: Request, { params }: Params) {
   if (!isSameOrigin(req)) return fail("Cross-origin request rejected.", 403);
@@ -19,6 +25,7 @@ export async function POST(req: Request, { params }: Params) {
   if (!user) return fail("Unauthorized", 401);
   const { id } = await params;
   const db = getDb();
+  const started = Date.now();
   const project = db
     .prepare("SELECT * FROM projects WHERE id = ? AND user_id = ?")
     .get(id, user.id) as ProjectRow | undefined;
@@ -27,40 +34,31 @@ export async function POST(req: Request, { params }: Params) {
   if (project.status !== "uploading") return fail("This upload was already finalized.", 409);
 
   const totalSize = project.file_size ?? 0;
-  const totalChunks = Math.ceil(totalSize / CHUNK_SIZE);
-  const partsDir = workPath(id, "parts");
+  const totalChunks = Math.ceil(totalSize / UPLOAD_CHUNK_SIZE);
   const target = resolveKey(project.original_video_key);
   ensureParent(target);
 
-  let out: fs.WriteStream | null = null;
   try {
-    out = fs.createWriteStream(target);
-    const writeState: { error: Error | null } = { error: null };
-    out.on("error", (error) => {
-      writeState.error = error;
-    });
-    await new Promise<void>((resolve, reject) => {
-      out!.once("open", () => resolve());
-      out!.once("error", reject);
-    });
-
-    for (let i = 0; i < totalChunks; i += 1) {
-      const partPath = `${partsDir}/part-${i}`;
-      if (!fs.existsSync(partPath)) throw new Error(`Upload is missing part ${i + 1} of ${totalChunks}.`);
-      await new Promise<void>((resolve, reject) => {
-        const stream = fs.createReadStream(partPath);
-        stream.on("error", reject);
-        stream.on("end", () => resolve());
-        stream.pipe(out!, { end: false });
-      });
-      if (writeState.error) throw writeState.error;
-    }
-    await new Promise<void>((resolve) => out!.end(() => resolve()));
-    if (writeState.error) throw writeState.error;
-
-    const stat = fs.statSync(target);
-    if (stat.size !== totalSize) {
-      throw new Error(`Uploaded file is ${stat.size} bytes but ${totalSize} were expected.`);
+    const state = readUploadState(id);
+    if (state) {
+      const have = new Set(state.received);
+      const missing: number[] = [];
+      for (let i = 0; i < totalChunks; i += 1) if (!have.has(i)) missing.push(i + 1);
+      if (missing.length) {
+        // Keep the parts and manifest so the browser can upload only the gaps.
+        return fail(
+          `Upload is missing part${missing.length === 1 ? "" : "s"} ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? "…" : ""}. Resume the upload to finish.`,
+          409,
+        );
+      }
+      if (!fs.existsSync(target)) throw new Error("The uploaded file is missing. Upload it again.");
+      const size = fs.statSync(target).size;
+      if (size !== totalSize) throw new Error(`Uploaded file is ${size} bytes but ${totalSize} were expected.`);
+    } else if (fs.existsSync(legacyPartsDir(id))) {
+      // Older clients that uploaded separate part files still finalize.
+      await assembleLegacyParts(id, target, totalSize);
+    } else {
+      throw new Error("No uploaded data was found for this project. Upload it again.");
     }
 
     let info;
@@ -89,22 +87,22 @@ export async function POST(req: Request, { params }: Params) {
     ).run(info.duration, info.width, info.height, thumbnailKey, now(), id);
 
     try {
-      fs.rmSync(partsDir, { recursive: true, force: true });
+      fs.rmSync(workPath(id, "upload-state.json"), { force: true });
+    } catch {
+      /* ignore */
+    }
+    try {
+      fs.rmSync(workPath(id, "parts"), { recursive: true, force: true });
     } catch {
       /* ignore */
     }
 
     const jobId = enqueueJob({ type: "process", userId: user.id, projectId: id });
+    logStage("upload", "finalize", Date.now() - started, `bytes=${totalSize}`);
     startInlineWorker();
     return json({ ok: true, projectId: id, jobId, duration: info.duration, width: info.width, height: info.height }, 201);
   } catch (error) {
-    // Release the file handle and remove a partial file so a failed finalise
-    // cannot leak a descriptor or leave a corrupt source behind.
-    try {
-      out?.destroy();
-    } catch {
-      /* ignore */
-    }
+    // Remove a partial file so a failed finalise cannot leave a corrupt source.
     try {
       if (fs.existsSync(target)) fs.rmSync(target, { force: true });
     } catch {
@@ -117,6 +115,6 @@ export async function POST(req: Request, { params }: Params) {
       now(),
       id,
     );
-    return fail(message, 400);
+    return fail(message, error instanceof UploadWriteError ? error.status : 400);
   }
 }

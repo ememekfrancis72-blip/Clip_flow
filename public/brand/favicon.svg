@@ -1,18 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="cfg" x1="8" y1="6" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#D8B4FE"/>
-      <stop offset="0.35" stop-color="#A855F7"/>
-      <stop offset="0.72" stop-color="#7C3AED"/>
-      <stop offset="1" stop-color="#4C1D95"/>
-    </linearGradient>
-    <mask id="cut">
-      <rect width="64" height="64" fill="#fff"/>
-      <path d="M4 60L13 49L50 12L60 4L51 15L16 52Z" fill="#000"/>
-    </mask>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="#090811"/>
-  <g transform="translate(32 32) scale(0.8) translate(-32 -32)">
-    <path mask="url(#cut)" fill="url(#cfg)" d="M53.55 17.47A26 26 0 1 0 53.55 46.53L43.19 39.55A13.5 13.5 0 1 1 43.19 24.45Z"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="01CLIP"><defs><linearGradient id="tile" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#D8B4FE"/><stop offset="0.38" stop-color="#A855F7"/><stop offset="0.78" stop-color="#7C3AED"/><stop offset="1" stop-color="#5B21B6"/></linearGradient></defs><g transform="translate(0 0) scale(1)"><rect width="64" height="64" rx="15" fill="url(#tile)"/><rect x="19.5" y="16.5" width="11" height="31" rx="5.5" fill="none" stroke="#FFFFFF" stroke-width="5"/><path d="M36.5 25 47.5 15.5V50H42V24.5Z" fill="#FFFFFF"/></g></svg>

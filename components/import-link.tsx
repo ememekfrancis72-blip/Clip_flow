@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -151,6 +151,20 @@ export function ImportLink({
     }
   }
 
+  function trackGlass(event: PointerEvent<HTMLElement>) {
+    const el = event.currentTarget;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--glass-x", `${event.clientX - rect.left}px`);
+    el.style.setProperty("--glass-y", `${event.clientY - rect.top}px`);
+    el.style.setProperty("--glass-glow", "0.95");
+    el.style.setProperty("--glass-shift", "0%");
+  }
+
+  function restGlass(event: PointerEvent<HTMLElement>) {
+    event.currentTarget.style.setProperty("--glass-glow", "0.5");
+    event.currentTarget.style.setProperty("--glass-shift", "115%");
+  }
+
   return (
     <section className={cx("card relative overflow-hidden", compact ? "p-4 sm:p-5" : "p-5 sm:p-6")}>
       <div className="pointer-events-none absolute -top-20 -right-10 h-48 w-48 rounded-full bg-violet-bright/15 blur-3xl" />
@@ -161,7 +175,7 @@ export function ImportLink({
               Import from link
             </h2>
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted sm:text-sm">
-              Paste a video link. ClipFlow detects the platform, checks it with the platform&apos;s own
+              Paste a video link. 01CLIP detects the platform, checks it with the platform&apos;s own
               API, and only starts clipping when an authorised video file is available.
             </p>
           </div>
@@ -172,7 +186,11 @@ export function ImportLink({
             Video link
           </label>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="relative flex-1">
+            <div
+              className="liquid-glass relative flex flex-1 items-center rounded-[0.85rem]"
+              onPointerMove={trackGlass}
+              onPointerLeave={restGlass}
+            >
               <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">
                 {source && source.status === "integrated" ? <CheckCircle2 size={16} /> : <Link2 size={16} />}
               </span>
@@ -185,7 +203,7 @@ export function ImportLink({
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                className="input pl-9 text-base sm:text-sm"
+                className="w-full bg-transparent py-2.5 pr-3 pl-9 text-base text-mist outline-none placeholder:text-muted sm:text-sm"
                 placeholder="Paste a video link from YouTube, Twitch, Kick or another supported platform..."
                 value={url}
                 onChange={(event) => {
@@ -323,7 +341,7 @@ export function ImportLink({
 
         <p className="mt-3 flex items-start gap-1.5 text-[0.66rem] leading-relaxed text-muted/80">
           <Info size={12} className="mt-0.5 shrink-0" />
-          ClipFlow never bypasses DRM, paywalls, private-video permissions or live-stream access
+          01CLIP never bypasses DRM, paywalls, private-video permissions or live-stream access
           controls. Links are checked on the server; unavailable content is reported, not faked.
         </p>
       </div>

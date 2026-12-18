@@ -80,9 +80,14 @@ export function serializeJob(row: JobRow | undefined) {
   if (!row) return null;
   return {
     id: row.id,
+    type: row.type,
     status: row.status,
     stage: row.stage,
     progress: row.progress,
+    detail: row.detail ?? null,
+    etaSeconds: row.eta_seconds ?? null,
+    attempts: row.attempts,
+    running: row.status === "queued" || row.status === "processing",
     error: row.error_message,
     updatedAt: row.updated_at,
   };

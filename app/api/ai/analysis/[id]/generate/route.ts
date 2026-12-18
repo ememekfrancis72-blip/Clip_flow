@@ -6,6 +6,7 @@ import { transcriptTextForRange } from "@/lib/moments";
 import { normalizeGeneratedClip } from "@/lib/ai-agent";
 import { latestTranscript } from "@/lib/pipeline";
 import { planFor } from "@/lib/config";
+import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/feature-flags";
 import {
   defaultGenerationFeatures,
   estimateGeneration,
@@ -19,6 +20,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isFeatureEnabled(FEATURE_KEYS.aiAgent, user.id)) {
+    return NextResponse.json({ error: "AI prompt analysis is turned off." }, { status: 403 });
+  }
   const { id } = await params;
   const db = getDb();
   const analysis = db.prepare("SELECT * FROM ai_analyses WHERE id = ? AND user_id = ?").get(id, user.id) as

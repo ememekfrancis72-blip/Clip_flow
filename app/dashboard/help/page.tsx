@@ -31,7 +31,7 @@ const FAQ = [
   },
   {
     q: "Can I use YouTube, Twitch or Kick links?",
-    a: "Yes for detection and metadata: ClipFlow parses the link, classifies it (video, Short, clip, VOD, channel, live) and verifies it with the platform's API. Twitch clips from a channel you own or edit can then be downloaded through Twitch's official clip-download endpoint. YouTube's API never returns media files and Kick has no public VOD/clip API, so those projects wait for you to attach an authorised copy. Live streams cannot be imported.",
+    a: "Yes for detection and metadata: 01CLIP parses the link, classifies it (video, Short, clip, VOD, channel, live) and verifies it with the platform's API. Twitch clips from a channel you own or edit can then be downloaded through Twitch's official clip-download endpoint. YouTube's API never returns media files and Kick has no public VOD/clip API, so those projects wait for you to attach an authorised copy. Live streams cannot be imported.",
   },
   {
     q: "What happens when I close the tab during processing?",
@@ -68,7 +68,7 @@ export default function HelpPage() {
     <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <p className="eyebrow">Help center</p>
-        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">How ClipFlow actually works.</h1>
+        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">How 01CLIP actually works.</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted">
           No magic, no fake progress. Everything below describes the code running on this server.
         </p>
@@ -177,7 +177,7 @@ export default function HelpPage() {
             ["YouTube media download", "The Data API returns metadata and captions, never the file. Attach your own copy."],
             ["Twitch VOD download", "No official endpoint exists; download it from Twitch and attach it."],
             ["Kick media retrieval", "Kick's public API has no VOD or clip endpoints. Download from the Kick dashboard and attach it."],
-            ["Live stream capture", "ClipFlow never records live streams; import the recording afterwards."],
+            ["Live stream capture", "01CLIP never records live streams; import the recording afterwards."],
             ["Google Drive import", "Needs an OAuth client that is not configured in this build."],
             ["Subscription billing portal", "Paystack checkout + webhook only; no self-serve cancel UI."],
           ].map(([title, body]) => (

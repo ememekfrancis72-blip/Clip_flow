@@ -4,7 +4,7 @@ import { fail, isSameOrigin, json } from "@/lib/api";
 import { detectionPayload, detectSource } from "@/lib/providers/registry";
 import { resolveSource, SourceError } from "@/lib/providers";
 import { parseSourceUrl } from "@/lib/providers/parse";
-import { createDirectUrlProject, createDriveProject, queueDriveImport } from "@/lib/import-actions";
+import { createDirectUrlProject, createDriveProject, findImportMatch, linkReusedSource, queueDriveImport } from "@/lib/import-actions";
 import { DriveError } from "@/lib/google-drive";
 import { enqueueJob, latestJob, startInlineWorker } from "@/lib/queue";
 import { serializeJob, serializeProject } from "@/lib/serialize";
@@ -38,7 +38,54 @@ export async function POST(req: Request) {
 
   // Direct file URLs are fetched server-side, then join the normal pipeline.
   if (source.platform === "direct") {
+    const existing = findImportMatch(user.id, "direct", { url: source.canonicalUrl });
+    if (existing?.active) {
+      const job = latestJob(existing.project.id);
+      return json(
+        {
+          project: serializeProject(existing.project),
+          job: serializeJob(job),
+          jobId: job?.id ?? null,
+          platform: "direct",
+          platformLabel: "Direct video file",
+          contentType: "file",
+          contentTypeLabel: "Video file",
+          mediaState: "fetch",
+          reused: true,
+          message: "That video is already importing. Opening the existing project.",
+        },
+        200,
+      );
+    }
     const { project } = createDirectUrlProject({ user, url: source.canonicalUrl, body });
+    let reusedFile = false;
+    if (existing && !existing.active) {
+      const linked = linkReusedSource(existing.project, project.id);
+      if (linked) {
+        reusedFile = true;
+        const old = existing.project;
+        getDb()
+          .prepare(
+            `UPDATE projects SET original_video_key = ?, file_size = ?, duration = ?, width = ?, height = ?, status = 'queued',
+               import_note = ?, updated_at = ? WHERE id = ?`,
+          )
+          .run(
+            linked.sourceKey,
+            old.file_size ?? linked.bytes,
+            old.duration,
+            old.width,
+            old.height,
+            "Reused the video file already downloaded for this link. No second download was needed.",
+            now(),
+            project.id,
+          );
+        project.original_video_key = linked.sourceKey;
+        project.file_size = old.file_size ?? linked.bytes;
+        project.duration = old.duration;
+        project.width = old.width;
+        project.height = old.height;
+      }
+    }
     enqueueJob({ type: "process", userId: user.id, projectId: project.id });
     startInlineWorker();
     return json(
@@ -50,17 +97,21 @@ export async function POST(req: Request) {
         contentType: "file",
         contentTypeLabel: "Video file",
         mediaState: "fetch",
-        message: "Downloading the video file, then clipping starts.",
+        reusedFile,
+        message: reusedFile
+          ? "Reusing the video file already downloaded for this link, then clipping starts."
+          : "Downloading the video file, then clipping starts.",
       },
-      201,
+      reusedFile ? 200 : 201,
     );
   }
 
   if (source.platform === "google-drive") {
     try {
-      const { project, reused } = await createDriveProject({ user, fileId: source.id ?? "", body });
+      const { project, reused, reusedFile } = await createDriveProject({ user, fileId: source.id ?? "", body });
       if (!reused) {
-        queueDriveImport(user.id, project.id);
+        if (reusedFile) enqueueJob({ type: "process", userId: user.id, projectId: project.id });
+        else queueDriveImport(user.id, project.id);
         startInlineWorker();
       }
       return json(
@@ -72,9 +123,13 @@ export async function POST(req: Request) {
           contentType: "file",
           contentTypeLabel: "Drive video",
           mediaState: "fetch",
+          reused: reused || reusedFile,
+          reusedFile,
           message: reused
             ? "That Drive file is already importing. Opening the existing project."
-            : `Downloading “${project.title}” from Google Drive, then clipping starts.`,
+            : reusedFile
+              ? `Reusing the Drive copy of “${project.title}” already downloaded, then clipping starts.`
+              : `Downloading “${project.title}” from Google Drive, then clipping starts.`,
         },
         reused ? 200 : 201,
       );
@@ -106,6 +161,29 @@ export async function POST(req: Request) {
   const parsed = parseSourceUrl(rawUrl);
   if (!parsed.ok) return fail(parsed.error, 400, { code: "invalid_url" });
   const link = parsed.link;
+
+  // Same platform video already importing: open that job instead of creating a
+  // duplicate download.
+  const existingImport = findImportMatch(user.id, link.platform, { videoId: link.id, url: link.canonicalUrl });
+  if (existingImport?.active) {
+    const existingJob = latestJob(existingImport.project.id);
+    return json(
+      {
+        project: serializeProject(existingImport.project),
+        job: serializeJob(existingJob),
+        jobId: existingJob?.id ?? null,
+        platform: link.platform,
+        platformLabel: PLATFORM_LABEL[link.platform],
+        contentType: link.kind,
+        contentTypeLabel: KIND_LABEL[link.kind],
+        mediaState: "fetch",
+        detection: detectionPayload(source),
+        reused: true,
+        message: `That ${PLATFORM_LABEL[link.platform]} video is already importing. Opening the existing project.`,
+      },
+      200,
+    );
+  }
 
   const userTitle = String(body.title ?? "").trim();
   const options = parseProjectOptions(body, user.plan as PlanId, `${PLATFORM_LABEL[link.platform]} import`);
@@ -170,12 +248,35 @@ export async function POST(req: Request) {
     });
 
     if (plan.kind === "fetch") {
-      setProject({
-        status: "queued",
-        source_media_url: plan.url,
-        import_note: notes || null,
-        error_message: null,
-      });
+      let reusedFile = false;
+      if (existingImport && !existingImport.active) {
+        const linked = linkReusedSource(existingImport.project, id);
+        if (linked) {
+          reusedFile = true;
+          const old = existingImport.project;
+          setProject({
+            status: "queued",
+            original_video_key: linked.sourceKey,
+            file_size: old.file_size ?? linked.bytes,
+            duration: old.duration,
+            width: old.width,
+            height: old.height,
+            source_media_url: null,
+            import_note: "Reused the video file already downloaded for this link. No second download was needed.",
+            error_message: null,
+            ai_settings: options.aiSettings || null,
+          });
+        }
+      }
+      if (!reusedFile) {
+        setProject({
+          status: "queued",
+          source_media_url: plan.url,
+          import_note: notes || null,
+          error_message: null,
+          ai_settings: options.aiSettings || null,
+        });
+      }
       enqueueJob({ type: "process", userId: user.id, projectId: id });
       startInlineWorker();
     } else if (plan.kind === "needs-connect") {
@@ -205,7 +306,7 @@ export async function POST(req: Request) {
         detection: detectionPayload(source),
         message:
           plan.kind === "fetch"
-            ? `Importing from ${PLATFORM_LABEL[link.platform]} through its official API.`
+            ? `Importing the video from ${PLATFORM_LABEL[link.platform]}, then clipping starts.`
             : plan.reason,
       },
       201,

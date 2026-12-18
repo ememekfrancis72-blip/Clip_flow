@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type PointerEvent, type ReactNode } from "react";
 import {
   Clapperboard,
+  ChevronDown,
   CreditCard,
   Film,
   FolderOpen,
   HandCoins,
+  HardDrive,
   HelpCircle,
   Mic,
   Home,
@@ -33,20 +35,25 @@ type User = {
   nextRefresh?: string | null;
 };
 
-const MAIN_LINKS = [
+const CREATE_LINKS = [
   { href: "/dashboard", label: "Home", icon: Home, exact: true },
-  { href: "/dashboard/create", label: "Create Clips", icon: Plus },
   { href: "/dashboard/projects", label: "My Projects", icon: FolderOpen },
-  { href: "/dashboard/clips", label: "All Clips", icon: Film },
+  { href: "/dashboard/templates", label: "Brand Kit", icon: LayoutTemplate },
+  { href: "/dashboard/clips", label: "Asset Library", icon: Film },
+  { href: "/dashboard/files", label: "File Manager", icon: HardDrive },
+];
+
+const TOOL_LINKS = [
+  { href: "/dashboard/create", label: "AI Video Clipper", icon: Plus },
+  { href: "/dashboard/voiceover", label: "AI Voiceover Studio", icon: Mic },
 ];
 
 const ACCOUNT_LINKS = [
-  { href: "/dashboard/affiliate", label: "Affiliate", icon: HandCoins },
-  { href: "/dashboard/templates", label: "Brand Templates", icon: LayoutTemplate },
-  { href: "/dashboard/voiceover", label: "AI Voiceover", icon: Mic },
   { href: "/dashboard/subscription", label: "Subscription", icon: CreditCard },
+  { href: "/dashboard/credits", label: "Credit Usage", icon: Sparkles },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
   { href: "/dashboard/help", label: "Help Center", icon: HelpCircle },
+  { href: "/dashboard/affiliate", label: "Affiliate", icon: HandCoins },
 ];
 
 function Avatar({ user, size = 32 }: { user: User; size?: number }) {
@@ -76,11 +83,35 @@ function Avatar({ user, size = 32 }: { user: User; size?: number }) {
   );
 }
 
-export function DashboardShell({ user, admin, children }: { user: User; admin?: boolean; children: ReactNode }) {
+export function DashboardShell({
+  user,
+  admin,
+  features,
+  children,
+}: {
+  user: User;
+  admin?: boolean;
+  features?: { voiceover?: boolean };
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState<"header" | "footer" | null>(null);
+  const [menuOpen, setMenuOpen] = useState<"header" | "sidebar" | null>(null);
+
+  function trackGlass(event: PointerEvent<HTMLElement>) {
+    const el = event.currentTarget;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--glass-x", `${event.clientX - rect.left}px`);
+    el.style.setProperty("--glass-y", `${event.clientY - rect.top}px`);
+    el.style.setProperty("--glass-glow", "0.95");
+    el.style.setProperty("--glass-shift", "0%");
+  }
+
+  function restGlass(event: PointerEvent<HTMLElement>) {
+    event.currentTarget.style.setProperty("--glass-glow", "0.5");
+    event.currentTarget.style.setProperty("--glass-shift", "115%");
+  }
 
   const isActive = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
@@ -104,14 +135,17 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
 
   useEffect(() => {
     if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const previousBody = document.body.style.overflowY;
+    const previousHtml = document.documentElement.style.overflowY;
+    document.body.style.overflowY = "hidden";
+    document.documentElement.style.overflowY = "hidden";
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setOpen(false);
     }
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = previous;
+      document.body.style.overflowY = previousBody;
+      document.documentElement.style.overflowY = previousHtml;
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
@@ -122,7 +156,7 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
     router.refresh();
   }
 
-  const renderLink = (link: (typeof MAIN_LINKS)[number]) => {
+  const renderLink = (link: (typeof CREATE_LINKS)[number]) => {
     const active = isActive(link.href, link.exact);
     return (
       <Link
@@ -142,12 +176,20 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
   };
 
   const nav = (
-    <nav className="space-y-6" aria-label="Dashboard navigation">
+    <nav className="space-y-4" aria-label="Dashboard navigation">
       <div>
         <p className="mb-2 px-3 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted/70">
-          Workspace
+          Create
         </p>
-        <div className="space-y-1">{MAIN_LINKS.map(renderLink)}</div>
+        <div className="space-y-1">{CREATE_LINKS.map(renderLink)}</div>
+      </div>
+      <div>
+        <p className="mb-2 px-3 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted/70">
+          Tools
+        </p>
+        <div className="space-y-1">
+          {TOOL_LINKS.filter((link) => link.href !== "/dashboard/voiceover" || features?.voiceover !== false).map(renderLink)}
+        </div>
       </div>
       <div>
         <p className="mb-2 px-3 text-[0.64rem] font-semibold uppercase tracking-[0.14em] text-muted/70">
@@ -158,59 +200,59 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
           {admin && (
             <>
             <Link
-              href="/dashboard/admin/affiliate"
+              href="/admin/affiliate"
               onClick={() => {
                 setOpen(false);
                 setMenuOpen(null);
               }}
-              aria-current={isActive("/dashboard/admin/affiliate") ? "page" : undefined}
+              aria-current={isActive("/admin/affiliate") ? "page" : undefined}
               className={cx(
                 "sidebar-link",
-                isActive("/dashboard/admin/affiliate") && "sidebar-link-active",
+                isActive("/admin/affiliate") && "sidebar-link-active",
               )}
             >
               <ShieldCheck
                 size={17}
                 strokeWidth={2}
-                className={isActive("/dashboard/admin/affiliate") ? "text-violet-soft" : undefined}
+                className={isActive("/admin/affiliate") ? "text-violet-soft" : undefined}
               />
               Affiliate admin
             </Link>
             <Link
-              href="/dashboard/admin/credits"
+              href="/admin/credits"
               onClick={() => {
                 setOpen(false);
                 setMenuOpen(null);
               }}
-              aria-current={isActive("/dashboard/admin/credits") ? "page" : undefined}
+              aria-current={isActive("/admin/credits") ? "page" : undefined}
               className={cx(
                 "sidebar-link",
-                isActive("/dashboard/admin/credits") && "sidebar-link-active",
+                isActive("/admin/credits") && "sidebar-link-active",
               )}
             >
               <Sparkles
                 size={17}
                 strokeWidth={2}
-                className={isActive("/dashboard/admin/credits") ? "text-violet-soft" : undefined}
+                className={isActive("/admin/credits") ? "text-violet-soft" : undefined}
               />
               Credit admin
             </Link>
             <Link
-              href="/dashboard/admin/voice"
+              href="/admin/voice"
               onClick={() => {
                 setOpen(false);
                 setMenuOpen(null);
               }}
-              aria-current={isActive("/dashboard/admin/voice") ? "page" : undefined}
+              aria-current={isActive("/admin/voice") ? "page" : undefined}
               className={cx(
                 "sidebar-link",
-                isActive("/dashboard/admin/voice") && "sidebar-link-active",
+                isActive("/admin/voice") && "sidebar-link-active",
               )}
             >
               <Mic
                 size={17}
                 strokeWidth={2}
-                className={isActive("/dashboard/admin/voice") ? "text-violet-soft" : undefined}
+                className={isActive("/admin/voice") ? "text-violet-soft" : undefined}
               />
               Voice admin
             </Link>
@@ -223,57 +265,88 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
 
   const accountMenu = (
     <div
-      className="dropdown-shell absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl shadow-black/40"
+      className="dropdown-shell liquid-glass liquid-glass-strong absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 overflow-hidden rounded-2xl shadow-2xl shadow-black/50"
+      onPointerMove={trackGlass}
+      onPointerLeave={restGlass}
       role="menu"
       aria-label="Account menu"
     >
-      <div className="border-b border-line px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Avatar user={user} size={38} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-mist">{user.name || "Account"}</p>
-            <p className="truncate text-xs text-muted">{user.email}</p>
+      <div className="p-2">
+        <Link
+          href="/dashboard/credits"
+          role="menuitem"
+          onClick={() => setMenuOpen(null)}
+          className="inline-flex items-center gap-2 rounded-lg bg-panel-2 px-3 py-2 text-sm font-semibold text-mist hover:bg-panel-2/80"
+        >
+          <Sparkles size={14} className="text-violet-soft" /> Add more credits
+        </Link>
+      </div>
+      <div className="border-t border-line/70 px-4 pt-3 pb-2">
+        <p className="text-[0.68rem] font-medium text-muted">Accounts</p>
+        <div className="mt-2 flex items-center gap-2.5">
+          <Avatar user={user} size={30} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-mist">{user.name || user.email}</p>
+            <p className="truncate text-[0.68rem] text-muted">{user.email}</p>
           </div>
-        </div>
-        <div className="mt-2.5 flex items-center gap-2 text-[0.68rem] text-muted">
-          <Badge tone={user.plan === "pro" ? "violet" : "default"}>{user.plan}</Badge>
-          <span>{user.credits.toLocaleString()} credits left</span>
+          <Badge tone={user.plan === "pro" ? "violet" : "default"}>
+            {user.plan === "pro" ? "Pro Plan" : "Free Plan"}
+          </Badge>
         </div>
       </div>
-      <div className="p-1.5">
-        <Link
-          href="/dashboard/settings"
-          role="menuitem"
-          onClick={() => setMenuOpen(null)}
-          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-mist hover:bg-panel-2"
-        >
-          <Settings size={15} className="text-muted" /> Account settings
+      <div className="border-t border-line/70 p-1.5">
+        <Link href="/dashboard/subscription" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+          <CreditCard size={16} className="text-muted" /> Subscription
         </Link>
-        <Link
-          href="/dashboard/subscription"
-          role="menuitem"
-          onClick={() => setMenuOpen(null)}
-          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-mist hover:bg-panel-2"
-        >
-          <CreditCard size={15} className="text-muted" /> Subscription
+        <Link href="/dashboard/credits" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+          <Sparkles size={16} className="text-muted" /> Credit usage history
         </Link>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={signOut}
-          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-mist hover:bg-panel-2"
-        >
-          <LogOut size={15} className="text-muted" /> Sign out
+        <Link href="/dashboard/settings" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+          <Settings size={16} className="text-muted" /> Settings
+        </Link>
+        <Link href="/dashboard/affiliate" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+          <HandCoins size={16} className="text-muted" /> Affiliate
+        </Link>
+        <Link href="/dashboard/help" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+          <HelpCircle size={16} className="text-muted" /> Help center
+        </Link>
+        <div className="my-1 border-t border-line/70" />
+        <button type="button" role="menuitem" onClick={signOut} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm text-mist hover:bg-panel-2">
+          <LogOut size={16} className="text-muted" /> Logout
         </button>
       </div>
     </div>
   );
 
+  const accountCard = (
+    <div className="relative" data-account-menu>
+      <button
+        type="button"
+        onClick={() => setMenuOpen((value) => (value === "sidebar" ? null : "sidebar"))}
+        className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-panel-2/50 p-2.5 text-left transition hover:bg-panel-2/80"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen === "sidebar"}
+        aria-label="Open account menu"
+      >
+        <Avatar user={user} size={34} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-mist">{user.name || user.email}</p>
+          <p className="flex items-center gap-1.5 truncate text-[0.68rem] text-muted">
+            <Sparkles size={11} className="text-violet-soft" /> {user.credits.toLocaleString()}
+            <span className="text-mist/80">{user.plan === "pro" ? "Pro" : "Free"}</span>
+          </p>
+        </div>
+        <ChevronDown size={15} className="shrink-0 text-muted" />
+      </button>
+      {menuOpen === "sidebar" && accountMenu}
+    </div>
+  );
+
   const footer = (
     <div className="space-y-3 pt-3">
-      <div className="rounded-xl border border-line bg-gradient-to-br from-violet/18 via-panel-2/70 to-panel-2/50 p-3.5">
+      <div className="rounded-xl border border-line bg-panel-2/50 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted">ClipFlow Credits</span>
+          <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted">01CLIP Credits</span>
           <Badge tone={user.plan !== "free" ? "violet" : "default"}>{user.plan}</Badge>
         </div>
         <p className="mt-1.5 text-2xl font-bold tracking-tight text-mist">
@@ -302,43 +375,22 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
           </Link>
         </div>
       </div>
-      <div className="relative" data-account-menu>
-        <button
-          type="button"
-          onClick={() => setMenuOpen((value) => (value === "footer" ? null : "footer"))}
-          className="flex w-full items-center gap-2.5 rounded-xl border border-line p-2 text-left transition hover:bg-panel-2/70"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen === "footer"}
-          aria-label="Open account menu"
-        >
-          <Avatar user={user} size={32} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-mist">{user.name || "Account"}</p>
-            <p className="truncate text-[0.68rem] text-muted">{user.email}</p>
-          </div>
-          <span className="text-muted" aria-hidden>
-            ⋯
-          </span>
-        </button>
-        {menuOpen === "footer" && (
-          <div className="absolute bottom-[calc(100%+0.5rem)] left-0 z-50 w-full">{accountMenu}</div>
-        )}
-      </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[264px_1fr]">
-      <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-navy/45 px-3 py-4 lg:flex">
-        <Link href="/dashboard" className="mb-5 inline-flex shrink-0 px-2" aria-label="ClipFlow dashboard">
+    <div className="min-h-screen">
+      <aside className="fixed top-0 left-0 bottom-0 z-30 hidden w-[264px] flex-col border-r border-line bg-navy/45 px-3 py-4 lg:flex">
+        <Link href="/dashboard" className="mb-4 inline-flex shrink-0 px-2" aria-label="01CLIP dashboard">
           <Logo />
         </Link>
+        <div className="mb-4 shrink-0">{accountCard}</div>
         <div className="scroll-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-3">{nav}</div>
         <div className="shrink-0 border-t border-line/70">{footer}</div>
       </aside>
 
-      <div className="min-w-0">
-        <header className="header-blur sticky top-0 z-40 flex h-16 items-center justify-between gap-3 border-b border-line px-4 sm:px-6 lg:px-8">
+      <div className="min-w-0 lg:ml-[264px]">
+        <header className="header-blur sticky top-0 z-40 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 sm:h-16 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-0 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -348,7 +400,7 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
             >
               <Menu size={18} />
             </button>
-            <Link href="/dashboard" className="shrink-0 lg:hidden" aria-label="ClipFlow dashboard">
+            <Link href="/dashboard" className="shrink-0 lg:hidden" aria-label="01CLIP dashboard">
               <Logo compact />
             </Link>
             <span className="hidden items-center gap-2 text-sm font-medium text-muted lg:flex">
@@ -356,15 +408,16 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
               AI clipping workspace
             </span>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
             <ThemeToggle />
             <Link
               href="/dashboard/credits"
               title="Open credit wallet"
-              className="hidden items-center gap-1.5 rounded-full border border-line bg-panel-2/70 px-3 py-1.5 text-xs font-semibold text-mist transition hover:border-violet-bright/50 sm:inline-flex"
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-panel-2/70 px-2.5 py-1.5 text-xs font-semibold text-mist transition hover:border-violet-bright/50 sm:px-3"
             >
               <Sparkles size={13} className="text-violet-soft" />
-              {user.credits.toLocaleString()} credits
+              {user.credits.toLocaleString()}
+              <span className="hidden sm:inline">credits</span>
             </Link>
             <Link href="/dashboard/create" className="btn btn-primary btn-sm">
               <Plus size={15} />
@@ -388,7 +441,7 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
           </div>
         </header>
 
-        <main className="page-enter px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="page-enter px-4 py-6 pb-8 sm:px-6 sm:pb-8 lg:px-8 lg:py-8">{children}</main>
       </div>
 
       {open && (
@@ -399,7 +452,7 @@ export function DashboardShell({ user, admin, children }: { user: User; admin?: 
             className="absolute inset-0 bg-black/65 backdrop-blur-sm"
             onClick={() => setOpen(false)}
           />
-          <div className="animate-drawer absolute inset-y-0 left-0 flex w-[86vw] max-w-[300px] flex-col border-r border-line bg-navy px-3 py-4 shadow-2xl">
+          <div className="animate-drawer liquid-glass liquid-glass-strong absolute left-0 top-0 flex h-[100dvh] w-[86vw] max-w-[300px] flex-col overflow-hidden rounded-r-2xl px-3 py-4 shadow-2xl">
             <div className="mb-5 flex shrink-0 items-center justify-between px-2">
               <Logo />
               <button

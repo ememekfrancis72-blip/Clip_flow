@@ -7,6 +7,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { googleConfigured } from "@/lib/oauth-google";
 
+export const metadata = { title: "Sign in" };
+
 export default async function LoginPage({
   searchParams,
 }: {

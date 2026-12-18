@@ -4,6 +4,7 @@ import { DashboardShell } from "@/components/dashboard-shell";
 import { startInlineWorker } from "@/lib/queue";
 import { ensureAffiliate } from "@/lib/affiliate";
 import { canAccessAdmin } from "@/lib/entitlements";
+import { isAnyVoiceFeatureEnabled } from "@/lib/feature-flags";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
@@ -14,6 +15,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <DashboardShell
       admin={canAccessAdmin(user.id)}
+      features={{ voiceover: isAnyVoiceFeatureEnabled(user.id) }}
       user={{
         name: user.name,
         email: user.email,

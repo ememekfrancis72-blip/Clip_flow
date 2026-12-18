@@ -168,7 +168,7 @@ export function defaultVoiceoverConfig(): VoiceoverConfig {
     openaiModel: process.env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts",
     elevenlabsModel: process.env.ELEVENLABS_TTS_MODEL || "eleven_multilingual_v2",
     providerCostPer1kCharsUsd: { openai: 0.015, elevenlabs: 0.15, google: 0.016 },
-    previewText: "Hi, this is a short ClipFlow voice preview.",
+    previewText: "Hi, this is a short 01CLIP voice preview.",
   };
 }
 

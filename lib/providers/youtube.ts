@@ -25,7 +25,76 @@ type VideosResponse = {
 };
 
 const METADATA_ONLY =
-  "YouTube's official APIs return metadata and captions but never the video file, so ClipFlow cannot download the media. Open the video in YouTube Studio (or your own export), download the copy you own, and attach it below to run the clipping pipeline.";
+  "YouTube's official APIs return metadata and captions but never the video file, so 01CLIP cannot download the media. Open the video in YouTube Studio (or your own export), download the copy you own, and attach it below to run the clipping pipeline.";
+
+type VoiddlExtract = {
+  status?: string;
+  title?: string;
+  thumbnail?: string;
+  duration?: number;
+  author?: string;
+  best?: { format_id?: string; ext?: string; height?: number };
+  error?: string;
+};
+
+/**
+ * Retrieves metadata and a downloadable media URL through the VOIDDL API
+ * (POST /api/extract, then GET /api/proxy with the same key). The key is never
+ * stored in the project; the downloader adds it from the server environment.
+ */
+async function fetchVoiddl(link: ParsedLink): Promise<ResolvedSource> {
+  const watchUrl = `https://www.youtube.com/watch?v=${link.id}`;
+  let res: Response;
+  try {
+    res = await fetch("https://voiddl.app/api/extract", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.voiddlKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ url: watchUrl }),
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    throw new SourceError("network", "VOIDDL could not be reached from the server.", 503);
+  }
+  const data = (await res.json().catch(() => ({}))) as VoiddlExtract;
+  if (res.status === 401 || res.status === 403) {
+    throw new SourceError("not_configured", "The VOIDDL API key was rejected. Check VOIDDL_KEY on the server.", 503);
+  }
+  if (res.status === 429) {
+    throw new SourceError("rate_limited", "The VOIDDL rate limit was reached. Try again in a minute or upload the file.", 429);
+  }
+  if (res.status === 451) {
+    throw new SourceError("private", "VOIDDL reports that video is unavailable due to copyright restrictions.", 422);
+  }
+  if (!res.ok || data.status === "error" || !data.title) {
+    throw new SourceError(
+      res.status === 502 || res.status >= 500 ? "network" : "not_found",
+      data.error || "VOIDDL could not extract that YouTube video. It may be private, deleted or region-blocked.",
+      422,
+    );
+  }
+
+  const proxy = new URL("https://voiddl.app/api/proxy");
+  proxy.searchParams.set("url", watchUrl);
+  if (data.best?.format_id) proxy.searchParams.set("format_id", data.best.format_id);
+  proxy.searchParams.set("filename", `${link.id}.mp4`);
+
+  const duration = typeof data.duration === "number" && data.duration > 0 ? data.duration : null;
+  return {
+    metadata: {
+      title: data.title,
+      channel: data.author ?? null,
+      thumbnailUrl: data.thumbnail ?? null,
+      durationSeconds: duration,
+      isLive: false,
+      publishedAt: null,
+    },
+    media: { kind: "fetch", url: proxy.toString() },
+    notes: ["Metadata and downloadable formats verified with VOIDDL."],
+  };
+}
 
 function pickThumb(thumbnails: Record<string, { url?: string }> | undefined): string | null {
   if (!thumbnails) return null;
@@ -74,7 +143,7 @@ async function fetchDataApi(link: ParsedLink): Promise<ResolvedSource> {
   if (!item) {
     throw new SourceError(
       "private",
-      "YouTube returned no video for that link. It is private, deleted, age-restricted or region-blocked — ClipFlow cannot access it.",
+      "YouTube returned no video for that link. It is private, deleted, age-restricted or region-blocked — 01CLIP cannot access it.",
     );
   }
   const privacy = item.status?.privacyStatus ?? "unknown";
@@ -99,7 +168,7 @@ async function fetchDataApi(link: ParsedLink): Promise<ResolvedSource> {
     media: {
       kind: "unsupported",
       reason: live
-        ? "That video is broadcasting live. ClipFlow cannot record or download live streams; once the broadcast ends and you have the recording, attach the file below."
+        ? "That video is broadcasting live. 01CLIP cannot record or download live streams; once the broadcast ends and you have the recording, attach the file below."
         : METADATA_ONLY,
     },
     notes: ["Metadata verified with the YouTube Data API."],
@@ -120,7 +189,7 @@ async function fetchOEmbed(link: ParsedLink): Promise<ResolvedSource> {
   if (!res.ok) {
     throw new SourceError(
       "private",
-      "YouTube did not return this video. It is private, deleted or embedding is disabled, so ClipFlow cannot inspect it.",
+      "YouTube did not return this video. It is private, deleted or embedding is disabled, so 01CLIP cannot inspect it.",
     );
   }
   const data = (await res.json().catch(() => ({}))) as OEmbed;
@@ -151,6 +220,16 @@ export const youtubeProvider: Provider = {
       );
     }
     if (!link.id) throw new SourceError("not_found", "That YouTube link has no video id.");
+    if (config.voiddlKey) {
+      try {
+        return await fetchVoiddl(link);
+      } catch (error) {
+        // Fall back to metadata-only import so the user can still attach a file.
+        const reason = error instanceof SourceError ? error.message : "VOIDDL extraction failed.";
+        const fallback = config.youtubeApiKey ? await fetchDataApi(link) : await fetchOEmbed(link);
+        return { ...fallback, notes: [...fallback.notes, `Media download failed: ${reason}`] };
+      }
+    }
     return config.youtubeApiKey ? fetchDataApi(link) : fetchOEmbed(link);
   },
 };

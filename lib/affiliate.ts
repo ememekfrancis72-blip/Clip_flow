@@ -51,24 +51,6 @@ export const DEFAULT_AFFILIATE_SETTINGS: AffiliateSettings = {
   payoutMethods: ["bank_transfer", "paystack_transfer"],
 };
 
-export function isAdminEmail(email: string | null | undefined): boolean {
-  const list = (process.env.ADMIN_EMAILS || "")
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-  if (!email) return false;
-  return list.includes(email.trim().toLowerCase());
-}
-
-export function isAdmin(user: { id: string; email: string } | null | undefined): boolean {
-  if (!user) return false;
-  if (isAdminEmail(user.email)) return true;
-  const row = getDb().prepare("SELECT role FROM users WHERE id = ?").get(user.id) as
-    | { role?: string }
-    | undefined;
-  return row?.role === "admin";
-}
-
 export function hashIp(ip: string): string {
   if (!ip || ip === "local") return "local";
   return crypto.createHash("sha256").update(`clipflow-ref:${ip}`).digest("hex").slice(0, 32);

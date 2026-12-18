@@ -8,6 +8,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { googleConfigured } from "@/lib/oauth-google";
 
+export const metadata = { title: "Create account" };
+
 export default async function SignupPage({
   searchParams,
 }: {
@@ -31,7 +33,7 @@ export default async function SignupPage({
             <span className="grad-text">A week of clips.</span>
           </h1>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted">
-            Create an account and get free processing credits. Upload a recording, let ClipFlow
+            Create an account and get free processing credits. Upload a recording, let 01CLIP
             find the moments, then edit and export.
           </p>
           <ul className="mt-6 space-y-3 text-sm text-muted">

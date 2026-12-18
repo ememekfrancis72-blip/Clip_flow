@@ -52,7 +52,7 @@ export const twitchProvider: Provider = {
         media: {
           kind: "unsupported",
           reason: stream
-            ? "That channel is live right now. ClipFlow cannot record a live stream; after the broadcast, open one of the channel's clips (with the owner's authorisation) or attach the recording."
+            ? "That channel is live right now. 01CLIP cannot record a live stream; after the broadcast, open one of the channel's clips (with the owner's authorisation) or attach the recording."
             : "That is a Twitch channel page, not a video. Open a VOD or clip and paste its link.",
         },
         notes: [stream ? "Live state verified with Twitch Helix." : "Channel verified with Twitch Helix."],

@@ -73,6 +73,7 @@ type ClipPayload = {
   endTime: number;
   score: number;
   videoUrl: string | null;
+  sourceVideoUrl: string | null;
   thumbnailUrl: string | null;
   downloadUrl: string | null;
   settings: Partial<Settings>;
@@ -87,6 +88,10 @@ const PRESETS = [
   { id: "podcast", label: "Podcast", preview: "font-bold" },
   { id: "highlight", label: "Highlight", preview: "font-extrabold uppercase" },
   { id: "social", label: "Social Media", preview: "font-extrabold uppercase" },
+  { id: "neon", label: "Neon", preview: "font-extrabold uppercase" },
+  { id: "retro", label: "Retro", preview: "font-bold" },
+  { id: "cinematic", label: "Cinematic", preview: "font-normal" },
+  { id: "comic", label: "Comic", preview: "font-extrabold" },
 ];
 
 const ASPECTS = [
@@ -103,11 +108,13 @@ export function ClipEditor({
   plan,
   presets,
   logoConfigured,
+  voiceoverEnabled = true,
 }: {
   clipId: string;
   plan: { id: string; maxExportHeight: number; captionPresets: number };
   presets: string[];
   logoConfigured: boolean;
+  voiceoverEnabled?: boolean;
 }) {
   const toast = useToast();
   const [clip, setClip] = useState<ClipPayload | null>(null);
@@ -125,6 +132,9 @@ export function ClipEditor({
   const [reframeCost, setReframeCost] = useState<number | null>(null);
   const [reframeAvailable, setReframeAvailable] = useState(0);
   const [reframeConfirmOpen, setReframeConfirmOpen] = useState(false);
+  const [reframeModeOpen, setReframeModeOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [previewTime, setPreviewTime] = useState(0);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -134,6 +144,7 @@ export function ClipEditor({
         error?: string;
         clip?: ClipPayload;
         project?: { id: string; title: string; duration: number | null };
+        sourceVideoUrl?: string | null;
       };
       if (!res.ok || !data.clip) throw new Error(data.error || "Could not load this clip.");
       const incoming = data.clip;
@@ -162,7 +173,7 @@ export function ClipEditor({
         watermark: Boolean(incoming.settings.watermark ?? false),
         watermarkPosition: String(incoming.settings.watermarkPosition ?? "bottom-right"),
       };
-      setClip({ ...incoming, project: data.project ?? { id: incoming.project?.id ?? "", title: "", duration: null } });
+      setClip({ ...incoming, sourceVideoUrl: data.sourceVideoUrl ?? null, project: data.project ?? { id: incoming.project?.id ?? "", title: "", duration: null } });
       setSettings(base);
       setTitle(incoming.title);
       setError(null);
@@ -204,6 +215,22 @@ export function ClipEditor({
       if (pollTimer.current) clearTimeout(pollTimer.current);
     };
   }, [load, loadReframe]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !settings) return;
+    v.volume = Math.max(0, Math.min(1, settings.volume ?? 1));
+  }, [settings?.volume]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !settings) return;
+    const x = settings.cropX ?? 0;
+    const y = settings.cropY ?? 0;
+    const z = settings.reframeZoom ?? 1;
+    v.style.transform = `translate(${x * 10}%, ${y * 10}%) scale(${z})`;
+    v.style.transformOrigin = "center center";
+  }, [settings?.cropX, settings?.cropY, settings?.reframeZoom]);
 
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -305,6 +332,7 @@ export function ClipEditor({
           aspectRatio: settings.aspectRatio,
           sensitivity: settings.reframeSensitivity,
           camera: settings.reframeCamera,
+          trackingMode: settings.reframeMode,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -353,27 +381,6 @@ export function ClipEditor({
 
   const sourceDuration = clip.duration;
   const effectiveDuration = Math.max(0, sourceDuration - settings.trimStart - settings.trimEnd);
-  const sampleCaption =
-    (settings.captionText.trim() || clip.transcript).split(/\s+/).slice(0, 9).join(" ") ||
-    "Add caption text to see a preview";
-  const captionStyle: React.CSSProperties = {
-    color: settings.captionColor,
-    fontSize: `${Math.min(28, Math.max(9, 13 * settings.captionSize))}px`,
-    fontWeight: ["minimal"].includes(settings.captionPreset) ? 400 : 800,
-    textTransform: ["bold", "highlight", "social"].includes(settings.captionPreset) ? "uppercase" : "none",
-    textShadow:
-      settings.captionPreset === "minimal"
-        ? "0 1px 3px rgba(0,0,0,.7)"
-        : "0 2px 0 rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.7)",
-    background:
-      settings.captionPreset === "highlight"
-        ? "rgba(31,17,71,.82)"
-        : settings.captionPreset === "podcast"
-          ? "rgba(17,24,39,.82)"
-          : "transparent",
-    padding: ["highlight", "podcast"].includes(settings.captionPreset) ? "4px 8px" : "0",
-    borderRadius: 4,
-  };
 
   const tabs: Array<{ id: Tab; label: string; icon: typeof Type }> = [
     { id: "captions", label: "Captions", icon: Captions },
@@ -460,14 +467,35 @@ export function ClipEditor({
               className="relative mx-auto overflow-hidden rounded-xl bg-black"
               style={{ aspectRatio: ASPECTS.find((a) => a.id === settings.aspectRatio)?.ratio ?? "9 / 16", maxHeight: 480 }}
             >
-              {clip.videoUrl ? (
+              {clip.videoUrl || clip.sourceVideoUrl ? (
                 <video
+                  ref={videoRef}
                   key={version}
-                  src={`${clip.videoUrl}${clip.videoUrl.includes("?") ? "&" : "?"}v=${version}`}
+                  src={
+                    clip.sourceVideoUrl
+                      ? clip.sourceVideoUrl
+                      : `${clip.videoUrl!}${clip.videoUrl!.includes("?") ? "&" : "?"}v=${version}`
+                  }
                   poster={clip.thumbnailUrl ?? undefined}
                   controls
                   playsInline
                   preload="metadata"
+                  onLoadedMetadata={() => {
+                    const v = videoRef.current;
+                    if (!v || !clip.sourceVideoUrl) return;
+                    const start = (clip.startTime ?? 0) + (settings?.trimStart ?? 0);
+                    try { v.currentTime = start; } catch {}
+                  }}
+                  onTimeUpdate={(e) => {
+                    setPreviewTime(e.currentTarget.currentTime);
+                    const v = e.currentTarget;
+                    if (!clip.sourceVideoUrl) return;
+                    const end = (clip.endTime ?? clip.duration ?? 0) - (settings?.trimEnd ?? 0);
+                    if (end > 0 && v.currentTime >= end) {
+                      const start = (clip.startTime ?? 0) + (settings?.trimStart ?? 0);
+                      try { v.currentTime = start; } catch {}
+                    }
+                  }}
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -476,21 +504,43 @@ export function ClipEditor({
               {settings.background === "blur" && (
                 <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-white/10" />
               )}
-              <div
-                className={cx(
-                  "pointer-events-none absolute inset-x-3 flex justify-center text-center leading-tight",
-                  settings.captionPosition === "top" && "top-4",
-                  settings.captionPosition === "middle" && "top-1/2 -translate-y-1/2",
-                  settings.captionPosition === "bottom" && "bottom-14",
-                )}
-              >
-                <span style={captionStyle} className="max-w-full">
-                  {sampleCaption}
-                </span>
-              </div>
+              {clip.sourceVideoUrl && (
+                <div
+                  className="pointer-events-none absolute inset-x-0 flex justify-center px-3"
+                  style={{
+                    top: settings.captionPosition === "top" ? "8%" : settings.captionPosition === "middle" ? "45%" : undefined,
+                    bottom: settings.captionPosition === "bottom" ? "8%" : undefined,
+                    transform: settings.captionPosition === "middle" ? "translateY(-50%)" : undefined,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: `${Math.round((settings.captionSize ?? 1) * 14)}px`,
+                      color: settings.captionColor || "#ffffff",
+                      textShadow: "0 2px 6px rgba(0,0,0,0.8)",
+                      lineHeight: 1.2,
+                      textAlign: "center",
+                      maxWidth: "90%",
+                    }}
+                    className="rounded-md bg-black/40 px-2 py-1 font-semibold"
+                  >
+                    {(() => {
+                      const text = settings.captionText || clip.transcript || "Sample caption text";
+                      const words = text.split(/\s+/).filter(Boolean);
+                      if (words.length === 0) return "Sample caption text";
+                      const chunkSize = 6;
+                      const chunks: string[] = [];
+                      for (let i = 0; i < words.length; i += chunkSize) chunks.push(words.slice(i, i + chunkSize).join(" "));
+                      const dur = Math.max(1, clip.duration || 1);
+                      const idx = Math.min(chunks.length - 1, Math.floor((previewTime / dur) * chunks.length));
+                      return chunks[idx];
+                    })()}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="mt-3 flex items-center justify-between text-[0.68rem] text-muted">
-              <span>Overlay is an approximation</span>
+              <span>Captions are baked into the rendered video</span>
               <span className="inline-flex items-center gap-1"><Sparkles size={11} /> FFmpeg bakes the final captions</span>
             </div>
             <div className="mt-2 flex items-center justify-between rounded-lg border border-line/70 bg-panel-2/50 px-3 py-2 text-xs">
@@ -721,17 +771,71 @@ export function ClipEditor({
                     <span className="text-[0.65rem] text-muted">Cloud face tracking</span>
                   </div>
                   <Field label="Reframing mode">
-                    <select
-                      className="select"
-                      value={settings.reframeMode}
-                      onChange={(e) => update("reframeMode", e.target.value)}
-                    >
-                      <option value="manual">Manual position</option>
-                      <option value="center">Centre crop</option>
-                      <option value="auto">Auto face tracking</option>
-                      <option value="speaker">Active speaker</option>
-                      <option value="multi">Multi-person</option>
-                    </select>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        className="select flex items-center justify-between gap-2 text-left"
+                        onClick={() => setReframeModeOpen((v) => !v)}
+                        aria-haspopup="listbox"
+                        aria-expanded={reframeModeOpen}
+                      >
+                        <span>
+                          {
+                            (
+                              {
+                                manual: "Manual position",
+                                center: "Centre crop",
+                                auto: "Auto face tracking",
+                                speaker: "Active speaker",
+                                multi: "Multi-person",
+                              } as Record<string, string>
+                            )[settings.reframeMode] ?? settings.reframeMode
+                          }
+                        </span>
+                        <span className="text-muted">{reframeModeOpen ? "▴" : "▾"}</span>
+                      </button>
+                      {reframeModeOpen && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-40"
+                            onClick={() => setReframeModeOpen(false)}
+                          />
+                          <div
+                            role="listbox"
+                            className="absolute left-0 right-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-2xl"
+                          >
+                            {(
+                              [
+                                ["manual", "Manual position"],
+                                ["center", "Centre crop"],
+                                ["auto", "Auto face tracking"],
+                                ["speaker", "Active speaker"],
+                                ["multi", "Multi-person"],
+                              ] as [string, string][]
+                            ).map(([value, label]) => (
+                              <button
+                                key={value}
+                                type="button"
+                                role="option"
+                                aria-selected={settings.reframeMode === value}
+                                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+                                  settings.reframeMode === value
+                                    ? "bg-violet-500/20 text-mist"
+                                    : "text-mist hover:bg-panel-2"
+                                }`}
+                                onClick={() => {
+                                  update("reframeMode", value);
+                                  setReframeModeOpen(false);
+                                }}
+                              >
+                                <span>{label}</span>
+                                {settings.reframeMode === value && <span className="text-violet-300">✓</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </Field>
                   {settings.reframeMode !== "manual" && settings.reframeMode !== "center" && (
                     <>
@@ -812,13 +916,15 @@ export function ClipEditor({
 
             {tab === "audio" && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setVoiceoverOpen(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-200"
-                >
-                  <Mic size={16} /> Open AI Voiceover Studio
-                </button>
+                {voiceoverEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => setVoiceoverOpen(true)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-200"
+                  >
+                    <Mic size={16} /> Open AI Voiceover Studio
+                  </button>
+                )}
                 {Array.isArray(settings.audioTracks) && settings.audioTracks.length > 0 && (
                   <div className="space-y-2 rounded-xl border border-line p-3">
                     <div className="text-xs font-semibold text-muted">AI voiceover tracks</div>
@@ -998,6 +1104,21 @@ export function ClipEditor({
         </div>
       </div>
 
+      {/* Mobile sticky action bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-line bg-navy/95 p-3 backdrop-blur lg:hidden">
+        <div className="mx-auto flex max-w-6xl gap-2">
+          {clip.downloadUrl && (
+            <a href={clip.downloadUrl} className="btn btn-secondary btn-sm flex-1">
+              <Download size={15} /> Download
+            </a>
+          )}
+          <button type="button" onClick={save} disabled={saving} className="btn btn-primary btn-sm flex-1">
+            {saving ? <Spinner /> : <Save size={15} />}
+            {saving ? "Rendering…" : "Save & render"}
+          </button>
+        </div>
+      </div>
+
       {/* CREDIT ESTIMATE: live backend pricing for these generation settings */}
       <CreditEstimator
         durationSec={Math.max(1, effectiveDuration)}
@@ -1026,7 +1147,7 @@ export function ClipEditor({
         onCancel={() => setReframeConfirmOpen(false)}
         extra={<p className="mt-1 text-xs text-muted">One face-tracking analysis will run and a crop preview will be saved.</p>}
       />
-      {voiceoverOpen && (
+      {voiceoverEnabled && voiceoverOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-line bg-panel p-5">
             <div className="mb-3 flex items-center justify-between">

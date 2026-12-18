@@ -34,7 +34,7 @@ export default async function CreditsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <div>
-        <p className="eyebrow">ClipFlow Credits</p>
+        <p className="eyebrow">01CLIP Credits</p>
         <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Your credit wallet.</h1>
         <p className="mt-1 text-sm text-muted">
           Every generation is priced before it starts. Daily, subscription and purchased credits are tracked separately.

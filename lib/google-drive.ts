@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { getDb, now, uid } from "./db";
 import { config, signingSecret } from "./config";
+import { JobCancelledError } from "./perf";
 
 /**
  * Google Drive import. The access and refresh tokens live only on the server,
@@ -359,44 +360,130 @@ export async function assertImportableDriveFile(file: DriveFile, maxBytes: numbe
   }
 }
 
-/** Streams an authorised Drive file into local storage. */
-export async function downloadDriveFile(userId: string, fileId: string, destination: string): Promise<{ bytes: number }> {
+/**
+ * Streams an authorised Drive file into local storage.
+ *
+ * If the connection drops, the partial file is kept and the download resumes
+ * with a Range request (Google Drive supports byte ranges), up to 3 attempts.
+ * Progress is reported by bytes received.
+ */
+export async function downloadDriveFile(
+  userId: string,
+  fileId: string,
+  destination: string,
+  opts: { onProgress?: (bytes: number, totalBytes: number | null) => void; shouldCancel?: () => boolean } = {},
+): Promise<{ bytes: number }> {
   const token = await getDriveAccessToken(userId);
   if (!token) throw new DriveError("not_connected", "Connect your Google account to import from Drive.", 401);
 
+  const limit = config.maxUploadMb * 1024 * 1024;
   const url = new URL(`${API}/files/${encodeURIComponent(fileId)}`);
   url.searchParams.set("alt", "media");
   url.searchParams.set("supportsAllDrives", "true");
 
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      redirect: "follow",
-      signal: AbortSignal.timeout(30 * 60_000),
-    });
-  } catch {
-    throw new DriveError("network", "The Google Drive download stopped. Try the import again.", 503);
-  }
-  if (res.status === 401) throw new DriveError("not_connected", "Your Google connection expired. Reconnect Google Drive.", 401);
-  if (res.status === 403) {
-    throw new DriveError("download_disabled", "Google Drive did not allow the download of that file.", 403);
-  }
-  if (res.status === 404) throw new DriveError("not_found", "That file is no longer in Google Drive.", 404);
-  if (!res.ok || !res.body) throw new DriveError("network", `Google Drive returned HTTP ${res.status}.`, 502);
-
-  const limit = config.maxUploadMb * 1024 * 1024;
-  const out = fs.createWriteStream(destination);
-  let bytes = 0;
-  try {
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      bytes += chunk.byteLength;
-      if (bytes > limit) throw new DriveError("too_large", `That file is over the ${config.maxUploadMb} MB limit.`, 400);
-      if (!out.write(chunk)) await new Promise<void>((resolve) => out.once("drain", () => resolve()));
+  let lastError: unknown = null;
+  const attempts = 3;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (opts.shouldCancel?.()) throw new JobCancelledError();
+    let have = 0;
+    try {
+      if (fs.existsSync(destination)) have = fs.statSync(destination).size;
+    } catch {
+      have = 0;
     }
-  } finally {
-    await new Promise<void>((resolve) => out.end(() => resolve()));
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(have > 0 ? { Range: `bytes=${have}-` } : {}),
+        },
+        redirect: "follow",
+        signal: AbortSignal.timeout(30 * 60_000),
+      });
+    } catch (error) {
+      lastError = new DriveError("network", "The Google Drive download stopped. Try the import again.", 503);
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+        continue;
+      }
+      throw lastError;
+    }
+    if (res.status === 401) throw new DriveError("not_connected", "Your Google connection expired. Reconnect Google Drive.", 401);
+    if (res.status === 403) {
+      throw new DriveError("download_disabled", "Google Drive did not allow the download of that file.", 403);
+    }
+    if (res.status === 404) throw new DriveError("not_found", "That file is no longer in Google Drive.", 404);
+    if (res.status === 416 && have > 0) {
+      opts.onProgress?.(have, have);
+      return { bytes: have };
+    }
+    if (!res.ok || !res.body) {
+      lastError = new DriveError("network", `Google Drive returned HTTP ${res.status}.`, 502);
+      if ((res.status === 429 || res.status >= 500) && attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+        continue;
+      }
+      throw lastError;
+    }
+
+    const contentRange = res.headers.get("content-range");
+    let start = 0;
+    let total: number | null = Number(res.headers.get("content-length") || 0) || null;
+    if (res.status === 206 && contentRange) {
+      const m = /bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec(contentRange);
+      if (m) {
+        start = Number(m[1]);
+        total = m[3] === "*" ? null : Number(m[3]);
+      }
+    }
+    if (start !== have) {
+      start = 0;
+      have = 0;
+    }
+    if (total !== null && total > limit) throw new DriveError("too_large", `That file is over the ${config.maxUploadMb} MB limit.`, 400);
+
+    const out = fs.createWriteStream(destination, { flags: start > 0 ? "a" : "w" });
+    let bytes = start;
+    let lastReport = 0;
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        if (opts.shouldCancel?.()) throw new JobCancelledError();
+        bytes += chunk.byteLength;
+        if (bytes > limit) throw new DriveError("too_large", `That file is over the ${config.maxUploadMb} MB limit.`, 400);
+        if (!out.write(chunk)) await new Promise<void>((resolve) => out.once("drain", () => resolve()));
+        const nowMs = Date.now();
+        if (nowMs - lastReport > 400) {
+          lastReport = nowMs;
+          opts.onProgress?.(bytes, total);
+        }
+      }
+      await new Promise<void>((resolve, reject) => {
+        out.once("error", reject);
+        out.end(() => resolve());
+      });
+    } catch (error) {
+      out.destroy();
+      if (error instanceof DriveError || error instanceof JobCancelledError) throw error;
+      lastError = new DriveError("network", "The Google Drive download stopped. Try the import again.", 503);
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+        continue;
+      }
+      throw lastError;
+    }
+    if (!bytes) {
+      lastError = new DriveError("network", "The Google Drive download was empty.", 502);
+      if (attempt < attempts - 1) continue;
+      throw lastError;
+    }
+    if (total !== null && bytes < total) {
+      lastError = new DriveError("network", "The Google Drive download stopped early.", 503);
+      if (attempt < attempts - 1) continue;
+      throw lastError;
+    }
+    opts.onProgress?.(bytes, bytes);
+    return { bytes };
   }
-  if (!bytes) throw new DriveError("network", "The Google Drive download was empty.", 502);
-  return { bytes };
+  throw lastError instanceof Error ? lastError : new DriveError("network", "The Google Drive download failed.", 503);
 }

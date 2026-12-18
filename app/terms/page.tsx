@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Logo } from "@/components/ui";
 
-export const metadata = { title: "Terms of Service — ClipFlow" };
+export const metadata = { title: "Terms of Service" };
 
 export default function TermsPage() {
   return (
@@ -18,7 +18,7 @@ export default function TermsPage() {
         <section>
           <h2 className="text-base font-semibold text-mist">The service</h2>
           <p className="mt-2">
-            ClipFlow turns long videos you own or are authorised to use into short clips. Processing
+            01CLIP turns long videos you own or are authorised to use into short clips. Processing
             credits are consumed when a project is submitted. Results depend on the source material
             and on which AI or heuristic mode is active, and are shown in the workspace before you
             export.
@@ -28,7 +28,7 @@ export default function TermsPage() {
           <h2 className="text-base font-semibold text-mist">Your content</h2>
           <p className="mt-2">
             You keep ownership of everything you upload. You confirm you have the rights needed to
-            upload, edit and publish it. ClipFlow only imports media that the source platform makes
+            upload, edit and publish it. 01CLIP only imports media that the source platform makes
             available through an authorised endpoint, and never bypasses access controls, paywalls
             or DRM.
           </p>

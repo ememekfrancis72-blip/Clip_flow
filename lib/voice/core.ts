@@ -339,7 +339,7 @@ export async function generateNarratorScript(params: {
   const preset = params.preset ? PRESET_INSTRUCTIONS[params.preset] ?? "" : "";
   const languageName = languageLabel(params.language || "en");
   const system =
-    "You are ClipFlow's narration script writer. Write ONLY the narration script that will be read aloud. No scene directions, no stage directions, no emojis, no markdown headings, no timestamps. Use plain text paragraphs separated by blank lines. Do not invent facts that are not in the provided context.";
+    "You are 01CLIP's narration script writer. Write ONLY the narration script that will be read aloud. No scene directions, no stage directions, no emojis, no markdown headings, no timestamps. Use plain text paragraphs separated by blank lines. Do not invent facts that are not in the provided context.";
   const user = [
     `Topic or context: ${topic}`,
     preset ? `Style requirement: ${preset}` : "",
@@ -356,7 +356,7 @@ export async function generateNarratorScript(params: {
 }
 
 /**
- * Builds video context strictly from data ClipFlow already has: stored
+ * Builds video context strictly from data 01CLIP already has: stored
  * transcripts, clip analysis and clip descriptions. Visual details are only
  * included when the stored analysis contains them.
  */
@@ -470,14 +470,14 @@ export async function generateExplainerScript(params: {
   const style = params.style || "documentary";
   const duration = Math.max(10, Math.min(600, Number(params.durationSec) || 45));
   const words = Math.round((duration / 60) * 150);
-  const system = `You are ClipFlow's AI Video Explainer writer. Write a narration script that explains this video using ONLY the supplied context (transcript, clip analysis, metadata). Never invent events, dialogue, people or visual facts that are not in the context. If there is no visual description, do not describe what the video looks like. Output ONLY the spoken narration as plain text paragraphs separated by blank lines. No emojis, no markdown, no headings, no scene directions.`;
+  const system = `You are 01CLIP's AI Video Explainer writer. Write a narration script that explains this video using ONLY the supplied context (transcript, clip analysis, metadata). Never invent events, dialogue, people or visual facts that are not in the context. If there is no visual description, do not describe what the video looks like. Output ONLY the spoken narration as plain text paragraphs separated by blank lines. No emojis, no markdown, no headings, no scene directions.`;
   const user = [
     `Narration style: ${style}.`,
     `Desired length: about ${duration} seconds (roughly ${words} words).`,
     `Language: ${languageLabel(params.language || "en")}. Write in that language.`,
     params.tone ? `Tone: ${params.tone}` : "",
     params.instructions ? `Additional instructions: ${params.instructions}` : "",
-    `Video context (from ClipFlow's stored data):\n${ctx.context}`,
+    `Video context (from 01CLIP's stored data):\n${ctx.context}`,
   ]
     .filter(Boolean)
     .join("\n\n");

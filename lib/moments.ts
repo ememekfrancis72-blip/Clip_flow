@@ -1,4 +1,7 @@
 import { config } from "./config";
+import { FEATURE_KEYS, isFeatureEnabled } from "./feature-flags";
+import type { AudioAnalysis } from "./ffmpeg";
+import { JobCancelledError, mapLimit } from "./perf";
 import type { Segment, TranscriptPayload } from "./types";
 
 export type ClipCandidate = {
@@ -144,15 +147,65 @@ function sentenceScore(sentence: string) {
   return score;
 }
 
+type AudioProfile = {
+  /** Cumulative seconds of speech / silence at each whole second. */
+  speech: Float64Array;
+  silence: Float64Array;
+  maxSec: number;
+};
+
+/**
+ * Builds prefix sums of speech and silence once, so scoring a candidate
+ * window is O(1) instead of scanning every audio window each time.
+ */
+function buildAudioProfile(audio: AudioAnalysis): AudioProfile {
+  const maxSec = Math.max(1, Math.ceil(audio.duration || 0) + 2);
+  const speechSec = new Float64Array(maxSec);
+  const silenceSec = new Float64Array(maxSec);
+  for (const w of audio.windows) {
+    const from = Math.max(0, Math.min(maxSec - 1, Math.floor(w.start)));
+    const to = Math.max(from + 1, Math.min(maxSec, Math.ceil(w.end)));
+    const share = (w.end - w.start) / (to - from);
+    for (let i = from; i < to && i < maxSec; i += 1) {
+      if (w.kind === "speech") speechSec[i] += share;
+      else if (w.kind === "silence") silenceSec[i] += share;
+    }
+  }
+  for (let i = 1; i < maxSec; i += 1) {
+    speechSec[i] += speechSec[i - 1];
+    silenceSec[i] += silenceSec[i - 1];
+  }
+  return { speech: speechSec, silence: silenceSec, maxSec };
+}
+
+function profileSum(prefix: Float64Array, maxSec: number, start: number, end: number) {
+  const a = Math.max(0, Math.min(maxSec - 1, Math.floor(start)));
+  const b = Math.max(a, Math.min(maxSec - 1, Math.floor(end)));
+  return Math.max(0, prefix[b] - prefix[a]);
+}
+
 function scoreWindow(
   segments: Segment[],
   startIdx: number,
   endIdx: number,
   range: { min: number; max: number; ideal: number },
+  audio?: AudioAnalysis,
+  audioProfile?: AudioProfile,
 ) {
   const slice = segments.slice(startIdx, endIdx + 1);
-  const start = slice[0].start;
-  const end = slice[slice.length - 1].end;
+  let start = slice[0].start;
+  let end = slice[slice.length - 1].end;
+  // Snap clip boundaries out of detected silence gaps.
+  if (audio) {
+    for (const s of audio.silence) {
+      if (s.start <= start && start < s.end && s.end - start < 1.5) start = s.end;
+      if (s.start < end && end <= s.end && end - s.start < 1.5) end = s.start;
+    }
+  }
+  if (end - start < range.min * 0.65) {
+    start = slice[0].start;
+    end = slice[slice.length - 1].end;
+  }
   const length = end - start;
   if (length < range.min * 0.65 || length > range.max * 1.15) return null;
 
@@ -236,6 +289,19 @@ function scoreWindow(
     reasons.push("keeps a fast pace");
   }
 
+  // Audio intelligence adjustments (O(1) prefix-sum lookup).
+  if (audio) {
+    const profile = audioProfile ?? buildAudioProfile(audio);
+    const total = Math.max(0.1, end - start);
+    const speechRatio = profileSum(profile.speech, profile.maxSec, start, end) / total;
+    const silenceRatio = profileSum(profile.silence, profile.maxSec, start, end) / total;
+    if (speechRatio > 0 || silenceRatio > 0) {
+      score += Math.round(Math.min(1, speechRatio) * 12);
+      score -= Math.round(Math.min(1, silenceRatio) * 22);
+      if (silenceRatio > 0.4) score -= 8;
+    }
+  }
+
   const finalScore = clamp(Math.round(score), 30, 96);
   return {
     candidate: {
@@ -286,17 +352,19 @@ export function heuristicCandidates(
   duration: number,
   count: number,
   range: { min: number; max: number; ideal: number },
+  audio?: AudioAnalysis,
 ): ClipCandidate[] {
   // range provided by caller
   const candidates: ClipCandidate[] = [];
   const maxSegments = 24;
+  const profile = audio ? buildAudioProfile(audio) : undefined;
 
   for (let i = 0; i < segments.length; i += 1) {
     for (let j = i; j < Math.min(segments.length, i + maxSegments); j += 1) {
       const length = segments[j].end - segments[i].start;
       if (length > range.max) break;
       if (length < range.min * 0.65) continue;
-      const scored = scoreWindow(segments, i, j, range);
+      const scored = scoreWindow(segments, i, j, range, audio, profile);
       if (scored) candidates.push(scored.candidate);
     }
   }
@@ -324,38 +392,7 @@ export function heuristicCandidates(
 
 const clipSchemaHint = `{"clips":[{"start":0,"end":42.5,"title":"Short punchy title","description":"One sentence describing the moment","score":88,"reason":"Why this moment works"}]}`;
 
-async function llmCandidates(
-  segments: Segment[],
-  duration: number,
-  count: number,
-  range: { min: number; max: number; ideal: number },
-  language: string,
-): Promise<ClipCandidate[]> {
-  let lines = segments.map(
-    (s, i) => `[${i}] ${s.start.toFixed(1)}-${s.end.toFixed(1)} ${s.text.replace(/\s+/g, " ")}`,
-  );
-  let joined = lines.join("\n");
-  if (joined.length > 48000) {
-    joined = joined.slice(0, 48000);
-    lines = joined.split("\n");
-  }
-
-  const prompt = `You are the moment-selection engine for an AI video clipping product.
-The video is ${duration.toFixed(1)} seconds long (${(duration / 60).toFixed(1)} minutes) and the transcript language is ${language}.
-
-Transcript segments (index, start-end seconds, text):
-${joined}
-
-Select the ${count} best standalone short-form moments.
-Rules:
-- Each clip must be between ${range.min} and ${range.max} seconds, ideally ~${range.ideal}s.
-- Prefer a compelling opening line, one clear idea, enough context, and a satisfying ending.
-- Do not pick random speech. Rank by hook strength, emotion, clarity, insight and standalone value.
-- Clips must not overlap, must stay inside 0-${duration.toFixed(1)} seconds, and must be sorted by start.
-- Titles: under 60 characters, specific, no clickbait numbering, no emojis.
-- score: 1-100 estimated engagement potential (not a virality guarantee).
-Respond with ONLY valid JSON in this shape: ${clipSchemaHint}`;
-
+async function llmRequest(prompt: string): Promise<{ clips?: unknown[] }> {
   const res = await fetch(`${config.analysisBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -375,6 +412,7 @@ Respond with ONLY valid JSON in this shape: ${clipSchemaHint}`;
         { role: "user", content: prompt },
       ],
     }),
+    signal: AbortSignal.timeout(120_000),
   });
 
   if (!res.ok) {
@@ -385,14 +423,133 @@ Respond with ONLY valid JSON in this shape: ${clipSchemaHint}`;
     choices?: Array<{ message?: { content?: string } }>;
   };
   const content = data.choices?.[0]?.message?.content ?? "";
-  const parsed = JSON.parse(extractJson(content)) as { clips?: unknown[] };
-  if (!Array.isArray(parsed.clips)) throw new Error("The AI response did not include a clips array.");
+  return JSON.parse(extractJson(content)) as { clips?: unknown[] };
+}
 
+function buildMomentPrompt(args: {
+  lines: string[];
+  duration: number;
+  count: number;
+  range: { min: number; max: number; ideal: number };
+  language: string;
+  audioHint: string;
+  window?: { index: number; total: number; start: number; end: number };
+}) {
+  const { lines, duration, count, range, language, audioHint, window } = args;
+  const scope = window
+    ? `\nYou are reviewing window ${window.index + 1} of ${window.total} of the transcript, covering ${window.start.toFixed(1)}s to ${window.end.toFixed(1)}s. Only choose moments inside this window, and return at most ${Math.max(2, Math.min(6, count))} candidates.`
+    : "";
+  return `You are the moment-selection engine for an AI video clipping product.
+The video is ${duration.toFixed(1)} seconds long (${(duration / 60).toFixed(1)} minutes) and the transcript language is ${language}.${audioHint}${scope}
+
+Transcript segments (index, start-end seconds, text):
+${lines.join("\n")}
+
+Select the ${count} best standalone short-form moments.
+Rules:
+- Each clip must be between ${range.min} and ${range.max} seconds, ideally ~${range.ideal}s.
+- Prefer a compelling opening line, one clear idea, enough context, and a satisfying ending.
+- Do not pick random speech. Rank by hook strength, emotion, clarity, insight and standalone value.
+- Clips must not overlap, must stay inside 0-${duration.toFixed(1)} seconds, and must be sorted by start.
+- Titles: under 60 characters, specific, no clickbait numbering, no emojis.
+- score: 1-100 estimated engagement potential (not a virality guarantee).
+Respond with ONLY valid JSON in this shape: ${clipSchemaHint}`;
+}
+
+async function llmWithRetry(prompt: string) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await llmRequest(prompt);
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 600 + Math.random() * 300));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Moment detection failed.");
+}
+
+async function llmCandidates(
+  segments: Segment[],
+  duration: number,
+  count: number,
+  range: { min: number; max: number; ideal: number },
+  language: string,
+  audio?: AudioAnalysis,
+  opts: { onProgress?: (fraction: number) => void; shouldCancel?: () => boolean } = {},
+): Promise<ClipCandidate[]> {
+  const allLines = segments.map(
+    (s, i) => `[${i}] ${s.start.toFixed(1)}-${s.end.toFixed(1)} ${s.text.replace(/\s+/g, " ")}`,
+  );
+  const audioHint = audio
+    ? `\nAudio intelligence: ${(audio.speechRatio * 100).toFixed(0)}% speech, ${(audio.musicRatio * 100).toFixed(0)}% music, ${(audio.sfxRatio * 100).toFixed(0)}% sfx, ${(audio.silenceRatio * 100).toFixed(0)}% silence. Silence gaps: ${audio.silence.slice(0, 40).map((s) => `${s.start.toFixed(1)}-${s.end.toFixed(1)}`).join(", ") || "none"}. Prefer moments with strong speech and avoid cutting through silence.`
+    : "";
+
+  // Window the transcript so long videos are fully analysed (no silent
+  // truncation) and the windows are sent to the model concurrently.
+  const windows: Array<{ lines: string[]; start: number; end: number; segStart: number }> = [];
+  let current: string[] = [];
+  let currentChars = 0;
+  let winStart = segments[0]?.start ?? 0;
+  let segStart = 0;
+  let lastIndex = 0;
+  for (let i = 0; i < allLines.length; i += 1) {
+    const line = allLines[i];
+    if (current.length && currentChars + line.length > 20000) {
+      windows.push({ lines: current, start: winStart, end: segments[lastIndex]?.end ?? duration, segStart });
+      current = [];
+      currentChars = 0;
+      winStart = segments[i].start;
+      segStart = i;
+    }
+    current.push(line);
+    currentChars += line.length + 1;
+    lastIndex = i;
+  }
+  if (current.length) windows.push({ lines: current, start: winStart, end: segments[lastIndex]?.end ?? duration, segStart });
+
+  let done = 0;
   const validated: ClipCandidate[] = [];
-  for (const raw of parsed.clips) {
-    if (typeof raw !== "object" || raw === null) continue;
-    const candidate = validateCandidate(raw as Partial<ClipCandidate>, duration, range);
-    if (candidate) validated.push(candidate);
+  let failure: unknown = null;
+  if (windows.length === 1) {
+    const parsed = await llmWithRetry(
+      buildMomentPrompt({ lines: windows[0].lines, duration, count, range, language, audioHint }),
+    );
+    if (!Array.isArray(parsed.clips)) throw new Error("The AI response did not include a clips array.");
+    for (const raw of parsed.clips) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const candidate = validateCandidate(raw as Partial<ClipCandidate>, duration, range);
+      if (candidate) validated.push(candidate);
+    }
+  } else {
+    const perWindow = Math.max(2, Math.ceil(count * 1.5 / windows.length) + 2);
+    await mapLimit(windows, config.analysisConcurrency, async (win, index) => {
+      if (opts.shouldCancel?.()) throw new JobCancelledError();
+      try {
+        const parsed = await llmWithRetry(
+          buildMomentPrompt({ lines: win.lines, duration, count: perWindow, range, language, audioHint, window: { index, total: windows.length, start: win.start, end: win.end } }),
+        );
+        if (Array.isArray(parsed.clips)) {
+          for (const raw of parsed.clips) {
+            if (typeof raw !== "object" || raw === null) continue;
+            const item = raw as Partial<ClipCandidate>;
+            // Keep candidates inside their window so merging windows is safe.
+            const s = Math.max(win.start, Number(item.start));
+            const e = Math.min(win.end, Number(item.end));
+            const candidate = validateCandidate({ ...item, start: s, end: e }, duration, range);
+            if (candidate) validated.push(candidate);
+          }
+        }
+      } catch (error) {
+        failure = error;
+      } finally {
+        done += 1;
+        opts.onProgress?.(done / windows.length);
+      }
+    });
+    if (!validated.length) {
+      throw failure instanceof Error ? failure : new Error("No valid clip timestamps were returned by the AI.");
+    }
   }
   if (!validated.length) throw new Error("No valid clip timestamps were returned by the AI.");
   return validated;
@@ -413,6 +570,10 @@ export async function detectMoments(params: {
   lengthId: string;
   minClipDuration?: number | null;
   maxClipDuration?: number | null;
+  userId?: string | null;
+  audio?: AudioAnalysis;
+  onProgress?: (fraction: number) => void;
+  shouldCancel?: () => boolean;
 }): Promise<DetectionResult> {
   const segments = params.transcript.segments.filter(
     (s) => s.end > s.start && s.text.trim().length > 0,
@@ -427,7 +588,8 @@ export async function detectMoments(params: {
       : lengthRange(params.lengthId);
 
   let fallbackReason: string | undefined;
-  if (config.analysisKey) {
+  const aiEnabled = isFeatureEnabled(FEATURE_KEYS.aiAnalysis, params.userId);
+  if (aiEnabled && config.analysisKey) {
     try {
       const candidates = await llmCandidates(
         segments,
@@ -435,11 +597,15 @@ export async function detectMoments(params: {
         params.count,
         range,
         params.transcript.language,
+        params.audio,
+        { onProgress: params.onProgress, shouldCancel: params.shouldCancel },
       );
       return { candidates: selectNonOverlapping(candidates, params.count), engine: "llm" };
     } catch (error) {
       fallbackReason = error instanceof Error ? error.message : "AI moment detection failed.";
     }
+  } else if (!aiEnabled) {
+    fallbackReason = "AI analysis is turned off, so heuristic transcript scoring was used.";
   } else {
     fallbackReason = "No AI model key configured (DEEPSEEK_API_KEY or OPENAI_API_KEY), so heuristic transcript scoring was used.";
   }
@@ -449,6 +615,7 @@ export async function detectMoments(params: {
     params.duration,
     params.count,
     range,
+    params.audio,
   );
   return { candidates, engine: "heuristic", fallbackReason };
 }

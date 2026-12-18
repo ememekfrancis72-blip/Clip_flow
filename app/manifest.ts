@@ -2,12 +2,15 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ClipFlow — AI video repurposing",
-    short_name: "ClipFlow",
+    id: "/",
+    name: "01CLIP — AI video repurposing",
+    short_name: "01CLIP",
     description:
       "Turn long videos into moments worth sharing. AI clipping, captions and Smart Reframe.",
     start_url: "/",
+    scope: "/",
     display: "standalone",
+    orientation: "any",
     background_color: "#090811",
     theme_color: "#090811",
     icons: [

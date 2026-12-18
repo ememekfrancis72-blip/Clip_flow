@@ -84,13 +84,14 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  let result: ReturnType<typeof analyzeReframe>;
+  let result: Awaited<ReturnType<typeof analyzeReframe>>;
   try {
-    result = analyzeReframe(id, user.id, {
+    result = await analyzeReframe(id, user.id, {
       aspectRatio: typeof body.aspectRatio === "string" ? body.aspectRatio : undefined,
       interval: typeof body.interval === "number" ? body.interval : undefined,
       sensitivity: typeof body.sensitivity === "string" ? body.sensitivity : undefined,
       camera: typeof body.camera === "string" ? body.camera : undefined,
+      trackingMode: typeof body.trackingMode === "string" ? body.trackingMode : undefined,
       preview: body.preview !== false,
     });
   } catch (error) {

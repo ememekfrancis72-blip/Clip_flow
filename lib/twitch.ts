@@ -312,5 +312,5 @@ export async function twitchClipDownloadUrl(
       403,
     );
   }
-  return { url, expiresNote: "Twitch's download URL is temporary; ClipFlow starts the download immediately." };
+  return { url, expiresNote: "Twitch's download URL is temporary; 01CLIP starts the download immediately." };
 }

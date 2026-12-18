@@ -1198,8 +1198,18 @@ export function releaseReservation(reservationId: string, reason = "Generation f
 /** Settle one clip hold inside a multi-clip reservation. */
 export function settleClipHold(clipId: string, success: boolean, reason?: string) {
   const db = getDb();
+  return tx(db, () => settleClipHoldTx(db, clipId, success, reason));
+}
+
+/** Same settlement, for callers that already own a BEGIN IMMEDIATE transaction. */
+export function settleClipHoldTx(
+  db: ReturnType<typeof getDb>,
+  clipId: string,
+  success: boolean,
+  reason?: string,
+) {
   const nowIso = now();
-  return tx(db, () => {
+  {
     const hold = db.prepare("SELECT * FROM credit_clip_holds WHERE clip_id = ?").get(clipId) as
       | { clip_id: string; user_id: string; reservation_id: string; amount: number; split: string; status: string }
       | undefined;
@@ -1269,7 +1279,7 @@ export function settleClipHold(clipId: string, success: boolean, reason?: string
       );
     }
     return { settled: true as const, success };
-  });
+  }
 }
 
 /* ------------------------------------------------------------------ */

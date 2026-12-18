@@ -5,7 +5,7 @@ import { getDb, now, uid } from "../db";
 import { extractAudio, probe } from "../ffmpeg";
 import { getWalletSummary, releaseReservation, settleReservation, reserveCredits } from "../credits";
 import { ensureParent, exists, keys, resolveKey, workPath } from "../storage";
-import { loadTranscriptPayload, transcribe } from "../transcribe";
+import { loadTranscriptPayload, normalizeLanguageCode, transcribe } from "../transcribe";
 import { getVoiceoverConfig, languageLabel } from "./config";
 import { resolveProvider, VoiceProviderError, type SpeechResult } from "./providers";
 import type { VoiceoverMode, VoiceoverRow, VoiceoverSegmentRow, VoiceoverSettings } from "./core";
@@ -261,7 +261,7 @@ async function prepareDub(
         : payload.segments.map((s) => ({ start: s.start, end: s.end, text: s.text.trim() })).filter((s) => s.text);
       if (sliced.length) {
         segments = sliced;
-        language = payload.language || "en";
+        language = normalizeLanguageCode(payload.language) || payload.language || "en";
         transcriptText = payload.text;
       }
     } catch {
@@ -269,7 +269,7 @@ async function prepareDub(
     }
   }
   if (!segments.length) {
-    const payload = await transcribe(extracted, sourceDuration, workDir, 0);
+    const payload = await transcribe(extracted, sourceDuration, workDir, 0, vo.user_id);
     segments = payload.segments.map((s) => ({ start: s.start, end: s.end, text: s.text.trim() })).filter((s) => s.text);
     language = payload.language || "en";
     transcriptText = payload.text;

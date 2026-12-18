@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { planFor } from "@/lib/config";
 import { CAPTION_PRESETS } from "@/lib/subtitles";
 import { getUserSettings } from "@/lib/settings";
+import { isAnyVoiceFeatureEnabled } from "@/lib/feature-flags";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function EditorPage({ params }: { params: Promise<{ id: str
       plan={{ id: plan.id, maxExportHeight: plan.maxExportHeight, captionPresets: plan.captionPresets }}
       presets={presets}
       logoConfigured={Boolean(settings.logoKey)}
+      voiceoverEnabled={isAnyVoiceFeatureEnabled(user.id)}
     />
   );
 }

@@ -50,7 +50,7 @@ export default async function SettingsPage() {
     }
   }
 
-  const status = providerStatus();
+  const status = providerStatus(user.id);
 
   return (
     <SettingsForm

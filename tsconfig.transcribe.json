@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "incremental": false,
+    "isolatedModules": false,
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "outDir": ".eval-transcribe",
+    "rootDir": ".",
+    "types": ["node"],
+    "allowImportingTsExtensions": false
+  },
+  "include": ["tests/transcribe/**/*.ts", "lib/transcribe.ts", "lib/types.ts", "lib/config.ts", "lib/feature-flags.ts", "lib/ffmpeg.ts", "lib/perf.ts"]
+}

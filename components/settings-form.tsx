@@ -80,7 +80,7 @@ export function SettingsForm({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Could not change your password.");
       setPassword({ current: "", next: "" });
-      toast.push({ title: "Password updated", description: "Other sessions stay signed in.", tone: "success" });
+      toast.push({ title: "Password updated", description: "You have been signed out of other devices.", tone: "success" });
     } catch (error) {
       toast.push({ title: "Password change failed", description: error instanceof Error ? error.message : undefined, tone: "error" });
     } finally {
@@ -312,7 +312,7 @@ export function SettingsForm({
         <h2 className="flex items-center gap-2 text-sm font-semibold text-mist">
           <ShieldCheck size={15} className="text-violet-soft" /> Account security
         </h2>
-        <p className="mt-1 text-xs text-muted">Sessions use signed, http-only cookies. Passwords are hashed with scrypt.</p>
+        <p className="mt-1 text-xs text-muted">Sign-in is handled by Supabase Auth. Sessions use signed, http-only cookies.</p>
         {!user.hasPassword && (
           <div className="mt-4 rounded-xl border border-line bg-panel-2/40 p-3 text-xs text-muted">
             <p className="font-semibold text-mist">This account signs in with Google</p>

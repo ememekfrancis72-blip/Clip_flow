@@ -46,6 +46,18 @@ export function GoogleButton({
   );
 }
 
+function passwordStrength(p: string): { score: number; label: string; color: string } {
+  let score = 0;
+  if (p.length >= 8) score++;
+  if (/[A-Z]/.test(p)) score++;
+  if (/[a-z]/.test(p)) score++;
+  if (/[0-9]/.test(p)) score++;
+  if (/[^A-Za-z0-9]/.test(p)) score++;
+  if (score <= 1) return { score, label: "Weak", color: "bg-red-400" };
+  if (score <= 3) return { score, label: "Fair", color: "bg-amber-400" };
+  return { score, label: "Strong", color: "bg-emerald-400" };
+}
+
 export function AuthForm({
   mode,
   next,
@@ -63,28 +75,86 @@ export function AuthForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formInfo, setFormInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
 
   const isSignup = mode === "signup";
-  const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  const strength = passwordStrength(password);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setFormError(null);
+    setFormInfo(null);
+    setUnverifiedEmail(null);
+    if (isSignup) {
+      if (password !== confirmPassword) {
+        setFormError("Passwords do not match.");
+        return;
+      }
+      if (!acceptedTerms) {
+        setFormError("You must accept the Terms of Service and Privacy Policy.");
+        return;
+      }
+    }
     setBusy(true);
     try {
       const res = await fetch(`/api/auth/${isSignup ? "signup" : "login"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isSignup ? { name, email, password } : { email, password }),
+        body: JSON.stringify(
+          isSignup
+            ? { name, email, password, confirmPassword, acceptedTerms }
+            : { email, password },
+        ),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(data.error || "Something went wrong. Try again.");
-      router.push(target);
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        email?: string;
+        needsVerification?: boolean;
+      };
+      if (!res.ok) {
+        if (!isSignup && data.code === "email_not_verified") {
+          setUnverifiedEmail(data.email || email);
+          setFormError(data.error || "Please verify your email before signing in.");
+          setBusy(false);
+          return;
+        }
+        throw new Error(data.error || "Something went wrong. Try again.");
+      }
+      if (isSignup && data.needsVerification) {
+        router.push(`/verify-email?email=${encodeURIComponent(email)}`);
+        router.refresh();
+        return;
+      }
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
       router.refresh();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Something went wrong.");
+      setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (!unverifiedEmail) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: unverifiedEmail }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) throw new Error(data.error || "Could not resend the code.");
+      setFormInfo(data.message || "A new code has been sent.");
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not resend the code.");
+    } finally {
       setBusy(false);
     }
   }
@@ -114,6 +184,32 @@ export function AuthForm({
           >
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
             <span>{message}</span>
+          </div>
+        )}
+        {formInfo && (
+          <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2.5 text-xs text-emerald-200">
+            {formInfo}
+          </div>
+        )}
+        {unverifiedEmail && (
+          <div className="space-y-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs text-amber-100">
+            <p>Verify your email to finish signing in.</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="font-semibold text-violet-soft hover:text-mist"
+                onClick={resendVerification}
+                disabled={busy}
+              >
+                Resend code
+              </button>
+              <Link
+                href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
+                className="font-semibold text-violet-soft hover:text-mist"
+              >
+                Enter code
+              </Link>
+            </div>
           </div>
         )}
         {isSignup && (
@@ -166,26 +262,65 @@ export function AuthForm({
             placeholder={isSignup ? "At least 8 characters" : "Your password"}
             autoComplete={isSignup ? "new-password" : "current-password"}
           />
+          {isSignup && password.length > 0 && (
+            <div className="mt-2">
+              <div className="flex gap-1">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <span
+                    key={i}
+                    className={`h-1 flex-1 rounded-full ${i < strength.score ? strength.color : "bg-line"}`}
+                  />
+                ))}
+              </div>
+              <p className="mt-1 text-[0.7rem] text-muted">{strength.label}</p>
+            </div>
+          )}
         </div>
+        {isSignup && (
+          <>
+            <div>
+              <label className="label" htmlFor="confirmPassword">
+                Confirm password
+              </label>
+              <PasswordInput
+                id="confirmPassword"
+                required
+                minLength={8}
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                placeholder="Repeat your password"
+                autoComplete="new-password"
+              />
+            </div>
+            <label className="flex items-start gap-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+              />
+              <span>
+                I agree to the{" "}
+                <Link href="/terms" className="font-medium text-violet-soft hover:text-mist">
+                  Terms of Service
+                </Link>{" "}
+                and{" "}
+                <Link href="/privacy" className="font-medium text-violet-soft hover:text-mist">
+                  Privacy Policy
+                </Link>
+                .
+              </span>
+            </label>
+          </>
+        )}
         <button type="submit" className="btn btn-primary w-full" disabled={busy}>
           {busy ? <Spinner /> : null}
           {isSignup ? "Create account" : "Sign in"}
         </button>
       </form>
 
-      <p className="text-center text-[0.7rem] leading-relaxed text-muted">
-        By continuing you agree to our{" "}
-        <Link href="/terms" className="font-medium text-violet-soft hover:text-mist">
-          Terms of Service
-        </Link>{" "}
-        and{" "}
-        <Link href="/privacy" className="font-medium text-violet-soft hover:text-mist">
-          Privacy Policy
-        </Link>
-        .
-      </p>
       <p className="text-center text-xs text-muted">
-        {isSignup ? "Already have an account?" : "New to ClipFlow?"}{" "}
+        {isSignup ? "Already have an account?" : "New to 01CLIP?"}{" "}
         <Link
           href={`${isSignup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}
           className="font-semibold text-violet-soft hover:text-mist"

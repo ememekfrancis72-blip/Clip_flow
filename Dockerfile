@@ -19,18 +19,24 @@ WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3002 \
-    HOSTNAME=0.0.0.0
-# System ffmpeg/ffprobe replace the static npm binaries in the container.
+    HOSTNAME=0.0.0.0 \
+    FACE_MODEL_PATH=/app/models/face_detection_yunet.onnx
+# System ffmpeg/ffprobe + Python runtime for Smart Reframe face tracking.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates python3 python3-pip libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/requirements-face.txt ./requirements-face.txt
 COPY --from=build /app/next.config.ts ./next.config.ts
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/public ./public
 COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/models ./models
 COPY --from=build /app/scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+# Install Python dependencies for face detection/tracking into the system interpreter.
+RUN python3 -m pip install --no-cache-dir --break-system-packages -r requirements-face.txt
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
+ && chmod -R a+rX /app/public /app/scripts /app/.next /app/models
 EXPOSE 3002
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

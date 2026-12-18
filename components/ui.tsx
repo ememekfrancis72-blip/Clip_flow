@@ -4,60 +4,62 @@ export function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
-const MARK_PATH =
-  "M53.55 17.47A26 26 0 1 0 53.55 46.53L43.19 39.55A13.5 13.5 0 1 1 43.19 24.45Z";
-const MARK_CUT = "M4 60L13 49L50 12L60 4L51 15L16 52Z";
-
 /**
- * ClipFlow brand logo: the gradient C mark with a lightning cut, plus the
- * lowercase wordmark. The mark itself carries the C, so the wordmark reads
- * "lipflow" beside it.
+ * 01CLIP brand mark: a purple rounded tile with a geometric "01" monogram.
+ * The wordmark uses custom bold letterforms so the logo looks the same in
+ * every browser and on every screen.
  */
 export function Logo({
   compact = false,
-  tone = "auto",
   size = "md",
   className,
 }: {
-  /** Show only the C mark. */
+  /** Show only the 01 tile mark. */
   compact?: boolean;
-  /** "auto" uses the purple gradient, "white" is for dark backgrounds, "dark" is for light backgrounds. */
-  tone?: "auto" | "white" | "dark";
-  size?: "sm" | "md" | "lg";
+  size?: "md" | "lg";
   className?: string;
 }) {
-  const dim = size === "sm" ? 24 : size === "lg" ? 40 : 30;
-  const gradId = `cf-mark-${tone}`;
-  const cutId = `cf-mark-cut-${tone}`;
-  const stops =
-    tone === "white"
-      ? [["0", "#FFFFFF"], ["1", "#D9CFF2"]]
-      : tone === "dark"
-        ? [["0", "#A855F7"], ["0.55", "#7C3AED"], ["1", "#4C1D95"]]
-        : [["0", "#D8B4FE"], ["0.35", "#A855F7"], ["0.72", "#7C3AED"], ["1", "#4C1D95"]];
-  const wordClass =
-    size === "sm" ? "text-[0.98rem]" : size === "lg" ? "text-[1.45rem]" : "text-[1.18rem]";
-  const wordTone = tone === "white" ? "text-white" : tone === "dark" ? "text-[#2B1459]" : "brand-word";
+  const dim = size === "lg" ? 42 : 30;
+  const wordHeight = size === "lg" ? 31 : 24;
   return (
-    <span className={cx("inline-flex items-center gap-[0.42em] leading-none", className)} role="img" aria-label="ClipFlow">
-      <svg width={dim} height={dim} viewBox="0 0 64 64" fill="none" aria-hidden className="shrink-0">
-        <defs>
-          <linearGradient id={gradId} x1="8" y1="6" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-            {stops.map(([offset, color]) => (
-              <stop key={offset} offset={offset} stopColor={color} />
-            ))}
-          </linearGradient>
-          <mask id={cutId}>
-            <rect width="64" height="64" fill="#fff" />
-            <path d={MARK_CUT} fill="#000" />
-          </mask>
-        </defs>
-        <path mask={`url(#${cutId})`} fill={`url(#${gradId})`} d={MARK_PATH} />
-      </svg>
+    <span className={cx("inline-flex shrink-0 items-center gap-[0.28em] leading-none", className)} role="img" aria-label="01CLIP">
+      <span
+        aria-hidden
+        className="inline-grid shrink-0 place-items-center"
+        style={{
+          width: dim,
+          height: dim,
+          borderRadius: dim * 0.235,
+          background: "linear-gradient(135deg, #D8B4FE 0%, #A855F7 38%, #7C3AED 78%, #5B21B6 100%)",
+        }}
+      >
+        <svg width={dim} height={dim} viewBox="0 0 64 64" fill="none" aria-hidden className="shrink-0">
+          <rect x="19.5" y="16.5" width="11" height="31" rx="5.5" fill="none" stroke="#FFFFFF" strokeWidth="5" />
+          <path d="M36.5 25 47.5 15.5V50H42V24.5Z" fill="#FFFFFF" />
+        </svg>
+      </span>
       {!compact && (
-        <span className={cx("font-extrabold lowercase tracking-[-0.045em]", wordClass, wordTone)}>
-          lipflow
-        </span>
+        <svg
+          viewBox="0 0 196 54"
+          height={wordHeight}
+          aria-hidden
+          className="w-auto shrink-0"
+          style={{ height: wordHeight }}
+        >
+          <g fill="var(--brand-01-solid)">
+            <rect x="7" y="10" width="20" height="34" rx="8" fill="none" stroke="var(--brand-01-solid)" strokeWidth="10" />
+            <path d="M36 24 44 5H48V49H38V24L36 27Z" />
+          </g>
+          <g fill="var(--mist)">
+            <path d="M90 15H76Q66 15 66 27Q66 39 76 39H90V49H74Q56 49 56 27Q56 5 74 5H90Z" />
+            <path d="M98 5H108V39H130V49H98Z" />
+            <rect x="138" y="5" width="10" height="44" rx="2" />
+            <path
+              fillRule="evenodd"
+              d="M156 5H176C186 5 192 10 192 20C192 30 186 35 176 35H166V49H156ZM166 15V25H174C179 25 182 23 182 20C182 17 179 15 174 15Z"
+            />
+          </g>
+        </svg>
       )}
     </span>
   );

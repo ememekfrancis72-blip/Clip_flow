@@ -142,8 +142,13 @@ def extract_frames(input_path, start, end, interval, tmpdir):
         return []
     fps = 1.0 / max(0.1, interval)
     out_pattern = os.path.join(tmpdir, "frame_%04d.jpg")
+    # Scale inside FFmpeg so we only write small JPEGs (max 640 px side).
+    # Face detection runs on a 640 px canvas anyway, so full-resolution frames
+    # wasted decode, JPEG encode, disk space and PIL resize work.
     cmd = [FFMPEG, "-y", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
-           "-i", input_path, "-vf", f"fps={fps}", "-q:v", "3", out_pattern]
+           "-i", input_path, "-vf",
+           f"fps={fps},scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
+           "-q:v", "4", out_pattern]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     frames = sorted(Path(tmpdir).glob("frame_*.jpg"))
     result = []
@@ -337,6 +342,7 @@ def main():
     ap.add_argument("--output", required=True)
     ap.add_argument("--sensitivity", default="balanced", choices=["low", "balanced", "high"])
     ap.add_argument("--camera", default="smooth", choices=["smooth", "normal", "responsive"])
+    ap.add_argument("--mode", default="auto", choices=["auto", "speaker", "multi"])
     ap.add_argument("--preview-output", default=None)
     ap.add_argument("--preview-time", type=float, default=None)
     args = ap.parse_args()
@@ -360,23 +366,28 @@ def main():
     frame_dets = []
     for ts, path in frames:
         img = Image.open(path).convert("RGB")
-        arr = np.array(img)[:, :, ::-1].copy()
-        h0, w0 = arr.shape[:2]
-        scale = min(640 / w0, 640 / h0)
-        nw, nh = int(w0 * scale), int(h0 * scale)
-        resized = np.array(Image.fromarray(arr[:, :, ::-1]).resize((nw, nh)))[:, :, ::-1].copy()
+        w0, h0 = img.size
+        scale = min(1.0, 640 / max(w0, h0))
+        if scale < 1.0:
+            img = img.resize((max(1, int(w0 * scale)), max(1, int(h0 * scale))))
+            w0, h0 = img.size
+        arr = np.asarray(img)[:, :, ::-1]
+        nw, nh = w0, h0
         canvas = np.zeros((640, 640, 3), dtype=np.uint8)
         offx = (640 - nw) // 2
         offy = (640 - nh) // 2
-        canvas[offy:offy + nh, offx:offx + nw] = resized
+        canvas[offy:offy + nh, offx:offx + nw] = arr
         faces_raw = detector.detect(canvas)
+        # Map canvas coordinates back to the original source frame size.
+        map_x = src_w / float(w0)
+        map_y = src_h / float(h0)
         faces = []
         for f in faces_raw:
             faces.append({
-                "x": (f["x"] - offx) / scale,
-                "y": (f["y"] - offy) / scale,
-                "w": f["w"] / scale,
-                "h": f["h"] / scale,
+                "x": (f["x"] - offx) / scale * map_x,
+                "y": (f["y"] - offy) / scale * map_y,
+                "w": f["w"] / scale * map_x,
+                "h": f["h"] / scale * map_y,
                 "cx": 0, "cy": 0, "score": f["score"],
             })
         for f in faces:
@@ -388,53 +399,140 @@ def main():
             f["cy"] = f["y"] + f["h"] / 2
         frame_dets.append((ts, faces, path))
 
-    tracks = track_faces([(fd[0], fd[1]) for fd in frame_dets], src_w)
-    num_frames = len(frame_dets)
-    main_id, main_score = (None, 0.0)
-    if tracks:
-        main_id, main_score = select_main(tracks, num_frames, src_w, src_h)
-
-    total_faces = sum(len(fd[1]) for fd in frame_dets)
-    if total_faces == 0 or main_id is None or main_score < 0.15:
-        write_fallback(args, src_w, src_h, start, end, reason="no_face_or_low_confidence",
-                      detections=total_faces)
-        cleanup(tmpdir)
-        return
-
-    main_entries = sorted(tracks[main_id], key=lambda e: e[0])
-    main_map = {e[0]: e[1] for e in main_entries}
-
-    series_t = []
-    series_x = []
-    series_y = []
-    last_face = None
-    for ts, faces, path in frame_dets:
-        if ts in main_map:
-            last_face = main_map[ts]
-        if last_face is not None:
-            series_t.append(ts)
-            series_x.append(last_face["cx"] / src_w)
-            series_y.append(last_face["cy"] / src_h * 0.9 + 0.05)
-
-    if not series_t:
-        write_fallback(args, src_w, src_h, start, end, reason="track_lost")
-        cleanup(tmpdir)
-        return
-
-    sm_x = smooth_series(series_t, series_x, args.sensitivity, args.camera)
-    sm_y = smooth_series(series_t, series_y, args.sensitivity, args.camera)
-
     cw_norm, ch_norm = crop_geometry_norm(src_w, src_h, args.aspect)
-    half_w = cw_norm / 2
-    for i in range(len(sm_x)):
-        sm_x[i] = min(1 - half_w, max(half_w, sm_x[i]))
-    half_h = ch_norm / 2
-    for i in range(len(sm_y)):
-        sm_y[i] = min(1 - half_h, max(half_h, sm_y[i]))
+    total_faces = sum(len(fd[1]) for fd in frame_dets)
 
-    det_scores = [e[1]["score"] for e in main_entries]
-    avg_det = float(np.mean(det_scores)) if det_scores else 0.5
-    confidence = float(max(0.0, min(1.0, (main_score * 0.5 + avg_det * 0.5))))
+    if args.mode == "multi":
+        series_t = []
+        series_x = []
+        series_y = []
+        series_w = []
+        series_h = []
+        for ts, faces, path in frame_dets:
+            if not faces:
+                continue
+            cxs = [f["cx"] for f in faces]
+            cys = [f["cy"] for f in faces]
+            gcx = float(np.mean(cxs))
+            gcy = float(np.mean(cys))
+            span_x = (max(cxs) - min(cxs)) / float(src_w)
+            span_y = (max(cys) - min(cys)) / float(src_h)
+            scale = max(1.0, span_x / cw_norm, span_y / ch_norm) * 1.2
+            scale = min(scale, 1.0 / cw_norm, 1.0 / ch_norm)
+            series_t.append(ts)
+            series_x.append(gcx / float(src_w))
+            series_y.append(gcy / float(src_h) * 0.9 + 0.05)
+            series_w.append(min(1.0, cw_norm * scale))
+            series_h.append(min(1.0, ch_norm * scale))
+        if not series_t:
+            write_fallback(args, src_w, src_h, start, end, reason="no_face", detections=total_faces)
+            cleanup(tmpdir)
+            return
+        sm_x = smooth_series(series_t, series_x, args.sensitivity, args.camera)
+        sm_y = smooth_series(series_t, series_y, args.sensitivity, args.camera)
+        sm_w = smooth_series(series_t, series_w, args.sensitivity, args.camera)
+        sm_h = smooth_series(series_t, series_h, args.sensitivity, args.camera)
+        for i in range(len(sm_x)):
+            hw = sm_w[i] / 2
+            hh = sm_h[i] / 2
+            sm_x[i] = min(1 - hw, max(hw, sm_x[i]))
+            sm_y[i] = min(1 - hh, max(hh, sm_y[i]))
+        confidence = 0.7 if total_faces > 0 else 0.0
+        tracking_mode_str = "multi_person"
+        subject_id = "group"
+        selected_track = None
+        max_faces = max((len(fd[1]) for fd in frame_dets), default=0)
+        num_tracks = max_faces if max_faces else 0
+    elif args.mode == "speaker":
+        series_t = []
+        series_x = []
+        series_y = []
+        last_face = None
+        last_score = 0.0
+        for ts, faces, path in frame_dets:
+            if not faces:
+                if last_face is not None:
+                    series_t.append(ts)
+                    series_x.append(last_face["cx"] / float(src_w))
+                    series_y.append(last_face["cy"] / float(src_h) * 0.9 + 0.05)
+                continue
+            cands = []
+            for f in faces:
+                area = f["w"] * f["h"]
+                center_dist = abs(f["cx"] - src_w / 2) / float(src_w)
+                score = (area / float(src_w * src_h + 1e-9)) * 2.0 + (1.0 - center_dist) * 0.5
+                cands.append((score, f))
+            cands.sort(key=lambda c: -c[0])
+            best_score, best_face = cands[0]
+            if last_face is None or best_score > last_score + 0.05:
+                last_face = best_face
+                last_score = best_score
+            if last_face is not None:
+                series_t.append(ts)
+                series_x.append(last_face["cx"] / float(src_w))
+                series_y.append(last_face["cy"] / float(src_h) * 0.9 + 0.05)
+        if not series_t:
+            write_fallback(args, src_w, src_h, start, end, reason="track_lost")
+            cleanup(tmpdir)
+            return
+        sm_x = smooth_series(series_t, series_x, args.sensitivity, args.camera)
+        sm_y = smooth_series(series_t, series_y, args.sensitivity, args.camera)
+        sm_w = [cw_norm] * len(sm_x)
+        sm_h = [ch_norm] * len(sm_x)
+        half_w = cw_norm / 2
+        half_h = ch_norm / 2
+        for i in range(len(sm_x)):
+            sm_x[i] = min(1 - half_w, max(half_w, sm_x[i]))
+            sm_y[i] = min(1 - half_h, max(half_h, sm_y[i]))
+        confidence = 0.65
+        tracking_mode_str = "active_speaker"
+        subject_id = "speaker"
+        selected_track = None
+        num_tracks = 1
+    else:
+        tracks = track_faces([(fd[0], fd[1]) for fd in frame_dets], src_w)
+        num_frames = len(frame_dets)
+        main_id, main_score = (None, 0.0)
+        if tracks:
+            main_id, main_score = select_main(tracks, num_frames, src_w, src_h)
+        if total_faces == 0 or main_id is None or main_score < 0.15:
+            write_fallback(args, src_w, src_h, start, end, reason="no_face_or_low_confidence",
+                          detections=total_faces)
+            cleanup(tmpdir)
+            return
+        main_entries = sorted(tracks[main_id], key=lambda e: e[0])
+        main_map = {e[0]: e[1] for e in main_entries}
+        series_t = []
+        series_x = []
+        series_y = []
+        last_face = None
+        for ts, faces, path in frame_dets:
+            if ts in main_map:
+                last_face = main_map[ts]
+            if last_face is not None:
+                series_t.append(ts)
+                series_x.append(last_face["cx"] / float(src_w))
+                series_y.append(last_face["cy"] / float(src_h) * 0.9 + 0.05)
+        if not series_t:
+            write_fallback(args, src_w, src_h, start, end, reason="track_lost")
+            cleanup(tmpdir)
+            return
+        sm_x = smooth_series(series_t, series_x, args.sensitivity, args.camera)
+        sm_y = smooth_series(series_t, series_y, args.sensitivity, args.camera)
+        sm_w = [cw_norm] * len(sm_x)
+        sm_h = [ch_norm] * len(sm_x)
+        half_w = cw_norm / 2
+        half_h = ch_norm / 2
+        for i in range(len(sm_x)):
+            sm_x[i] = min(1 - half_w, max(half_w, sm_x[i]))
+            sm_y[i] = min(1 - half_h, max(half_h, sm_y[i]))
+        det_scores = [e[1]["score"] for e in main_entries]
+        avg_det = float(np.mean(det_scores)) if det_scores else 0.5
+        confidence = float(max(0.0, min(1.0, (main_score * 0.5 + avg_det * 0.5))))
+        tracking_mode_str = "face_tracking"
+        subject_id = f"person_{main_id}"
+        selected_track = main_id
+        num_tracks = len(tracks)
 
     keyframes = []
     step = max(1, len(series_t) // 40)
@@ -443,8 +541,8 @@ def main():
             "time": round(float(series_t[i]), 3),
             "x": round(float(sm_x[i]), 4),
             "y": round(float(sm_y[i]), 4),
-            "width": round(float(cw_norm), 4),
-            "height": round(float(ch_norm), 4),
+            "width": round(float(sm_w[i]), 4),
+            "height": round(float(sm_h[i]), 4),
             "confidence": round(confidence, 3),
         })
     if keyframes and series_t and keyframes[-1]["time"] < series_t[-1] - 1e-6:
@@ -452,8 +550,8 @@ def main():
             "time": round(float(series_t[-1]), 3),
             "x": round(float(sm_x[-1]), 4),
             "y": round(float(sm_y[-1]), 4),
-            "width": round(float(cw_norm), 4),
-            "height": round(float(ch_norm), 4),
+            "width": round(float(sm_w[-1]), 4),
+            "height": round(float(sm_h[-1]), 4),
             "confidence": round(confidence, 3),
         })
 
@@ -473,12 +571,12 @@ def main():
         "clip_start": start, "clip_end": end,
         "source_width": src_w, "source_height": src_h,
         "aspect_ratio": args.aspect,
-        "tracking_mode": "face_tracking",
-        "subject_id": f"person_{main_id}",
-        "selected_track": main_id,
+        "tracking_mode": tracking_mode_str,
+        "subject_id": subject_id,
+        "selected_track": selected_track,
         "tracking_confidence": confidence,
         "num_faces_total": total_faces,
-        "num_tracks": len(tracks),
+        "num_tracks": num_tracks,
         "sample_interval": args.interval,
         "smoothing": args.sensitivity,
         "camera": args.camera,

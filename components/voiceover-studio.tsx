@@ -670,7 +670,7 @@ export function VoiceoverStudio(props: {
                 </label>
               </div>
               <p className="text-xs text-muted">
-                ClipFlow will extract the original audio, transcribe it, translate it and generate new speech. Keep the original audio on for a mix, or turn it off to replace speech.
+                01CLIP will extract the original audio, transcribe it, translate it and generate new speech. Keep the original audio on for a mix, or turn it off to replace speech.
               </p>
             </div>
           )}
