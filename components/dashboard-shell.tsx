@@ -265,7 +265,7 @@ export function DashboardShell({
 
   const accountMenu = (
     <div
-      className="dropdown-shell liquid-glass liquid-glass-strong absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 overflow-hidden rounded-2xl shadow-2xl shadow-black/50"
+      className="glass-surface glass-menu absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 overflow-hidden"
       onPointerMove={trackGlass}
       onPointerLeave={restGlass}
       role="menu"
@@ -295,23 +295,23 @@ export function DashboardShell({
         </div>
       </div>
       <div className="border-t border-line/70 p-1.5">
-        <Link href="/dashboard/subscription" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+        <Link href="/dashboard/subscription" role="menuitem" onClick={() => setMenuOpen(null)} className="glass-option">
           <CreditCard size={16} className="text-muted" /> Subscription
         </Link>
-        <Link href="/dashboard/credits" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+        <Link href="/dashboard/credits" role="menuitem" onClick={() => setMenuOpen(null)} className="glass-option">
           <Sparkles size={16} className="text-muted" /> Credit usage history
         </Link>
-        <Link href="/dashboard/settings" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+        <Link href="/dashboard/settings" role="menuitem" onClick={() => setMenuOpen(null)} className="glass-option">
           <Settings size={16} className="text-muted" /> Settings
         </Link>
-        <Link href="/dashboard/affiliate" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+        <Link href="/dashboard/affiliate" role="menuitem" onClick={() => setMenuOpen(null)} className="glass-option">
           <HandCoins size={16} className="text-muted" /> Affiliate
         </Link>
-        <Link href="/dashboard/help" role="menuitem" onClick={() => setMenuOpen(null)} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-mist hover:bg-panel-2">
+        <Link href="/dashboard/help" role="menuitem" onClick={() => setMenuOpen(null)} className="glass-option">
           <HelpCircle size={16} className="text-muted" /> Help center
         </Link>
         <div className="my-1 border-t border-line/70" />
-        <button type="button" role="menuitem" onClick={signOut} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm text-mist hover:bg-panel-2">
+        <button type="button" role="menuitem" onClick={signOut} className="glass-option">
           <LogOut size={16} className="text-muted" /> Logout
         </button>
       </div>

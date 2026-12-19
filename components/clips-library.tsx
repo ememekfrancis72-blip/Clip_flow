@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Film, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { ClipGrid, type ClipData } from "./clip-grid";
+import { GlassSelect } from "./glass";
 import { EmptyState, Spinner } from "./ui";
 import { useToast } from "./toast";
 
@@ -94,16 +95,12 @@ export function ClipsLibrary() {
         </div>
         <div className="flex items-center gap-2">
           <SlidersHorizontal size={15} className="hidden text-muted sm:block" />
-          <select
+          <GlassSelect
             value={sort}
-            onChange={(e) => setSort(e.target.value as Sort)}
-            className="select sm:w-56"
-            aria-label="Sort clips"
-          >
-            {SORTS.map((option) => (
-              <option key={option.id} value={option.id}>{option.label}</option>
-            ))}
-          </select>
+            options={SORTS.map((option) => ({ value: option.id, label: option.label }))}
+            onChange={(value) => setSort(value as Sort)}
+            className="sm:w-56"
+          />
           {loading && <Spinner />}
         </div>
       </div>

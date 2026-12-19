@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -805,24 +806,23 @@ export function ClipStudio({
                         />
                       </Field>
                       <Field label="Reframing mode">
-                        <select
-                          className="select"
+                        <GlassSelect
                           value={frame.reframeMode}
-                          onChange={(e) => apply({ reframeMode: e.target.value as ClipFrame["reframeMode"] })}
-                        >
-                          <option value="manual">Manual position</option>
-                          <option value="center">Centre crop</option>
-                          <option value="auto">Auto face tracking</option>
-                          <option value="speaker">Active speaker</option>
-                          <option value="multi">Multi-person</option>
-                        </select>
+                          options={[
+                            { value: "manual", label: "Manual position" },
+                            { value: "center", label: "Centre crop" },
+                            { value: "auto", label: "Auto face tracking" },
+                            { value: "speaker", label: "Active speaker" },
+                            { value: "multi", label: "Multi-person" },
+                          ]}
+                          onChange={(value) => apply({ reframeMode: value as ClipFrame["reframeMode"] })}
+                        />
                       </Field>
                       {["auto", "speaker", "multi"].includes(frame.reframeMode) && (
                         <>
                           <div className="grid grid-cols-2 gap-2">
                             <Field label="Camera">
-                              <select
-                                className="select"
+                              <GlassSelect
                                 value={
                                   frame.reframeCamera === "normal"
                                     ? "dynamic"
@@ -830,26 +830,25 @@ export function ClipStudio({
                                       ? "fast"
                                       : frame.reframeCamera
                                 }
-                                onChange={(e) => apply({ reframeCamera: e.target.value as ClipFrame["reframeCamera"] })}
-                              >
-                                <option value="smooth">Smooth</option>
-                                <option value="dynamic">Dynamic</option>
-                                <option value="fast">Fast</option>
-                                <option value="cinematic">Cinematic</option>
-                              </select>
+                                options={[
+                                  { value: "smooth", label: "Smooth" },
+                                  { value: "dynamic", label: "Dynamic" },
+                                  { value: "fast", label: "Fast" },
+                                  { value: "cinematic", label: "Cinematic" },
+                                ]}
+                                onChange={(value) => apply({ reframeCamera: value as ClipFrame["reframeCamera"] })}
+                              />
                             </Field>
                             <Field label="Sensitivity">
-                              <select
-                                className="select"
+                              <GlassSelect
                                 value={frame.reframeSensitivity}
-                                onChange={(e) =>
-                                  apply({ reframeSensitivity: e.target.value as ClipFrame["reframeSensitivity"] })
-                                }
-                              >
-                                <option value="low">Low</option>
-                                <option value="balanced">Balanced</option>
-                                <option value="high">High</option>
-                              </select>
+                                options={[
+                                  { value: "low", label: "Low" },
+                                  { value: "balanced", label: "Balanced" },
+                                  { value: "high", label: "High" },
+                                ]}
+                                onChange={(value) => apply({ reframeSensitivity: value as ClipFrame["reframeSensitivity"] })}
+                              />
                             </Field>
                           </div>
                           <label className="flex items-center gap-2 text-[0.72rem] text-mist">
@@ -1062,16 +1061,16 @@ export function ClipStudio({
                     </span>
                   </label>
                   <Field label="Watermark position">
-                    <select
-                      className="select"
+                    <GlassSelect
                       value={frame.watermarkPosition}
-                      onChange={(e) => apply({ watermarkPosition: e.target.value as ClipFrame["watermarkPosition"] })}
-                    >
-                      <option value="top-left">Top left</option>
-                      <option value="top-right">Top right</option>
-                      <option value="bottom-left">Bottom left</option>
-                      <option value="bottom-right">Bottom right</option>
-                    </select>
+                      options={[
+                        { value: "top-left", label: "Top left" },
+                        { value: "top-right", label: "Top right" },
+                        { value: "bottom-left", label: "Bottom left" },
+                        { value: "bottom-right", label: "Bottom right" },
+                      ]}
+                      onChange={(value) => apply({ watermarkPosition: value as ClipFrame["watermarkPosition"] })}
+                    />
                   </Field>
                   <Link href="/dashboard/templates" className="btn btn-secondary btn-sm w-full">
                     <Sparkles size={14} /> Manage brand templates

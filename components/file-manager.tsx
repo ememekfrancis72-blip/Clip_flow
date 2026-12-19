@@ -1806,7 +1806,7 @@ export function FileManager() {
       {menu && (
         <Portal>
         <div
-          className="dropdown-shell liquid-glass liquid-glass-strong fixed z-[60] w-56 overflow-hidden rounded-xl p-1.5 text-sm shadow-2xl shadow-black/50"
+          className="glass-surface glass-menu fixed z-[60] w-56 overflow-hidden p-1.5 text-sm"
           style={{ left: menu.x, top: menu.y }}
           role="menu"
           onMouseDown={(event) => event.stopPropagation()}
@@ -1816,13 +1816,13 @@ export function FileManager() {
             if (folderMenu) {
               return (
                 <>
-                  <button type="button" role="menuitem" className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-mist hover:bg-panel-2" onClick={() => { setMenu(null); selectFolderAndView(folderMenu.id); }}>
+                  <button type="button" role="menuitem" className="glass-option" onClick={() => { setMenu(null); selectFolderAndView(folderMenu.id); }}>
                     <Folder size={15} className="text-muted" /> Open folder
                   </button>
-                  <button type="button" role="menuitem" className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-mist hover:bg-panel-2" onClick={() => { setMenu(null); askRenameFolder(folderMenu); }}>
+                  <button type="button" role="menuitem" className="glass-option" onClick={() => { setMenu(null); askRenameFolder(folderMenu); }}>
                     <Pencil size={15} className="text-muted" /> Rename folder
                   </button>
-                  <button type="button" role="menuitem" className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-red-300 hover:bg-panel-2" onClick={() => { setMenu(null); askDeleteFolder(folderMenu); }}>
+                  <button type="button" role="menuitem" className="glass-option" style={{ color: "var(--danger)" }} onClick={() => { setMenu(null); askDeleteFolder(folderMenu); }}>
                     <Trash2 size={15} /> Delete folder
                   </button>
                 </>

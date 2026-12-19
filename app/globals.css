@@ -545,3 +545,262 @@
   .btn, .btn-sm, .btn-icon, .chip, .studio-tool-btn, .studio-tab-btn { min-height: 44px; }
   .btn-icon { min-width: 44px; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Liquid Glass design system — tokens, surfaces, menus, selects      */
+/* ------------------------------------------------------------------ */
+
+:root {
+  --glass-blur: 14px;
+  --glass-blur-strong: 20px;
+  --glass-saturate: 160%;
+  --glass-radius: 18px;
+  --glass-radius-sm: 12px;
+  --glass-duration: 220ms;
+  --glass-easing: cubic-bezier(0.32, 0.72, 0, 1);
+  --glass-shadow: 0 18px 50px -24px rgba(0, 0, 0, 0.55);
+  --glass-shadow-soft: 0 10px 28px -18px rgba(0, 0, 0, 0.5);
+  --glass-hover-bg: rgba(255, 255, 255, 0.08);
+  --glass-hover-border: rgba(255, 255, 255, 0.22);
+  --glass-selected-bg: rgba(167, 139, 250, 0.16);
+  --glass-selected-border: rgba(167, 139, 250, 0.45);
+}
+
+[data-theme="light"] {
+  --glass-shadow: 0 18px 45px -26px rgba(34, 20, 80, 0.35);
+  --glass-shadow-soft: 0 10px 28px -18px rgba(34, 20, 80, 0.28);
+  --glass-hover-bg: rgba(15, 23, 42, 0.06);
+  --glass-hover-border: rgba(15, 23, 42, 0.14);
+  --glass-selected-bg: rgba(124, 58, 237, 0.12);
+  --glass-selected-border: rgba(124, 58, 237, 0.40);
+}
+
+/* Reusable glass surface: translucent panel with blur, fine border,
+   layered soft shadows and rounded corners. */
+.glass-surface {
+  position: relative;
+  border: 1px solid color-mix(in oklab, white 16%, transparent);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.07)),
+    color-mix(in oklab, var(--panel) 72%, transparent);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    var(--glass-shadow);
+  border-radius: var(--glass-radius);
+}
+
+[data-theme="light"] .glass-surface {
+  border-color: rgba(124, 58, 237, 0.16);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.6) 48%, rgba(245, 242, 252, 0.7)),
+    color-mix(in oklab, var(--panel) 60%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(124, 58, 237, 0.06),
+    var(--glass-shadow);
+}
+
+/* Menu / popover container. Combine with .glass-surface for the
+   translucent panel look. */
+.glass-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 60;
+  padding: 0.35rem;
+  max-height: min(24rem, calc(100dvh - 2rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: glass-menu-in var(--glass-duration) var(--glass-easing) both;
+  transform-origin: top left;
+}
+.glass-menu-end {
+  left: auto;
+  right: 0;
+}
+.glass-menu.closing {
+  animation: glass-menu-out var(--glass-duration) var(--glass-easing) both;
+}
+
+/* Option row shared by menus, listboxes and popovers. */
+.glass-option {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: var(--glass-radius-sm);
+  background: transparent;
+  color: var(--mist);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--glass-duration) var(--glass-easing),
+    border-color var(--glass-duration) var(--glass-easing),
+    color var(--glass-duration) var(--glass-easing),
+    transform var(--glass-duration) var(--glass-easing);
+}
+.glass-option:hover:not(:disabled) {
+  background: var(--glass-hover-bg);
+}
+.glass-option[aria-disabled='true']:hover,
+.glass-option[aria-disabled='true']:focus-visible {
+  background: transparent;
+}
+.glass-option:focus-visible {
+  outline: none;
+  border-color: var(--violet-soft);
+  background: var(--glass-hover-bg);
+}
+.glass-option[aria-selected='true'] {
+  background: var(--glass-selected-bg);
+  border-color: var(--glass-selected-border);
+  color: var(--mist);
+}
+.glass-option:disabled,
+.glass-option[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Trigger for custom selects and menu buttons. */
+.glass-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.6rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid color-mix(in oklab, white 16%, transparent);
+  border-radius: var(--glass-radius-sm);
+  background: color-mix(in oklab, var(--field) 70%, transparent);
+  color: var(--mist);
+  cursor: pointer;
+  transition:
+    border-color var(--glass-duration) var(--glass-easing),
+    box-shadow var(--glass-duration) var(--glass-easing),
+    background var(--glass-duration) var(--glass-easing);
+}
+.glass-trigger:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--violet-soft) 45%, transparent);
+  background: color-mix(in oklab, var(--field) 82%, transparent);
+}
+.glass-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Popup for custom selects (listbox). */
+.glass-select-popup {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 60;
+  min-width: 100%;
+  max-width: calc(100vw - 1.5rem);
+  max-height: min(18rem, calc(100dvh - 2rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  animation: glass-menu-in var(--glass-duration) var(--glass-easing) both;
+  transform-origin: top left;
+}
+.glass-select-popup.closing {
+  animation: glass-menu-out var(--glass-duration) var(--glass-easing) both;
+}
+
+.glass-select-popup.glass-menu-end {
+  left: auto;
+  right: 0;
+}
+
+@keyframes glass-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes glass-menu-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+    filter: blur(6px);
+  }
+}
+
+/* Fallback when backdrop-filter is not supported: use a solid surface. */
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-surface {
+    background: var(--panel);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Mobile: touch-friendly option sizes, scrollable popup, no clipping. */
+@media (max-width: 640px) {
+  .glass-option {
+    min-height: 44px;
+  }
+  .glass-select-popup,
+  .glass-menu {
+    max-width: calc(100vw - 1.5rem);
+  }
+  .glass-select-popup,
+  .glass-menu {
+    max-height: min(18rem, calc(100dvh - 2rem));
+  }
+}
+
+/* Reduced motion: disable glass entrance animations and motion transitions. */
+@media (prefers-reduced-motion: reduce) {
+  .glass-menu,
+  .glass-select-popup,
+  .glass-option,
+  .glass-trigger {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Glass styling for chip-style option groups (aspect, preset, filter, ...). */
+.chip {
+  border: 1px solid color-mix(in oklab, white 16%, transparent);
+  background: color-mix(in oklab, var(--panel-2) 50%, transparent);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  transition:
+    background var(--glass-duration) var(--glass-easing),
+    border-color var(--glass-duration) var(--glass-easing),
+    color var(--glass-duration) var(--glass-easing);
+}
+.chip[aria-pressed="true"] {
+  background: var(--glass-selected-bg);
+  border-color: var(--glass-selected-border);
+  color: var(--mist);
+}
+[data-theme="light"] .chip {
+  border-color: rgba(124, 58, 237, 0.16);
+  background: color-mix(in oklab, var(--panel) 55%, transparent);
+}
+[data-theme="light"] .chip[aria-pressed="true"] {
+  background: var(--glass-selected-bg);
+  border-color: var(--glass-selected-border);
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import {
   Activity,
   BarChart3,
@@ -515,11 +516,15 @@ export function AdminCreditsPanel({ initial }: { initial: Overview }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
               <span className="label">Upgrade policy</span>
-              <select className="input" value={cfg.upgradePolicy} onChange={(e) => edit((d) => void (d.upgradePolicy = e.target.value))}>
-                <option value="replace">Replace — old unused subscription credits expire, grant new allowance</option>
-                <option value="stack">Stack — add the full new allowance on top of remaining</option>
-                <option value="prorate">Prorate — grant only the difference (new allowance − previous plan allowance)</option>
-              </select>
+              <GlassSelect
+                value={cfg.upgradePolicy}
+                options={[
+                  { value: "replace", label: "Replace — old unused subscription credits expire, grant new allowance" },
+                  { value: "stack", label: "Stack — add the full new allowance on top of remaining" },
+                  { value: "prorate", label: "Prorate — grant only the difference (new allowance − previous plan allowance)" },
+                ]}
+                onChange={(value) => edit((d) => void (d.upgradePolicy = value))}
+              />
               <span className="helper mt-1 block">Applies when a user changes plan mid-cycle.</span>
             </label>
             <label className="block">
@@ -535,17 +540,25 @@ export function AdminCreditsPanel({ initial }: { initial: Overview }) {
             </label>
             <label className="block">
               <span className="label">Failed generation</span>
-              <select className="input" value={cfg.refundPolicy.failed} onChange={(e) => edit((d) => void (d.refundPolicy.failed = e.target.value))}>
-                <option value="full">Full refund</option>
-                <option value="none">No refund</option>
-              </select>
+              <GlassSelect
+                value={cfg.refundPolicy.failed}
+                options={[
+                  { value: "full", label: "Full refund" },
+                  { value: "none", label: "No refund" },
+                ]}
+                onChange={(value) => edit((d) => void (d.refundPolicy.failed = value))}
+              />
             </label>
             <label className="block">
               <span className="label">Partial success (multi-clip)</span>
-              <select className="input" value={cfg.refundPolicy.partialSuccess} onChange={(e) => edit((d) => void (d.refundPolicy.partialSuccess = e.target.value))}>
-                <option value="proportional">Refund the unrendered clips proportionally</option>
-                <option value="none">Charge the full reservation</option>
-              </select>
+              <GlassSelect
+                value={cfg.refundPolicy.partialSuccess}
+                options={[
+                  { value: "proportional", label: "Refund the unrendered clips proportionally" },
+                  { value: "none", label: "Charge the full reservation" },
+                ]}
+                onChange={(value) => edit((d) => void (d.refundPolicy.partialSuccess = value))}
+              />
             </label>
           </div>
         </div>
@@ -648,11 +661,15 @@ export function AdminCreditsPanel({ initial }: { initial: Overview }) {
               </label>
               <label className="block">
                 <span className="label">Credit source</span>
-                <select className="input" value={adjust.source} onChange={(e) => setAdjust({ ...adjust, source: e.target.value })}>
-                  <option value="purchased">Purchased</option>
-                  <option value="subscription">Subscription</option>
-                  <option value="daily">Daily</option>
-                </select>
+                <GlassSelect
+                  value={adjust.source}
+                  options={[
+                    { value: "purchased", label: "Purchased" },
+                    { value: "subscription", label: "Subscription" },
+                    { value: "daily", label: "Daily" },
+                  ]}
+                  onChange={(value) => setAdjust({ ...adjust, source: value })}
+                />
               </label>
               <NumInput label="Amount (negative removes)" value={adjust.amount} onChange={(n) => setAdjust({ ...adjust, amount: n })} />
               <TextInput label="Reason (required)" value={adjust.reason} onChange={(v) => setAdjust({ ...adjust, reason: v })} />

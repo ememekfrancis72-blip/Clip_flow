@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import {
   ChevronDown,
   Download,
@@ -604,24 +605,20 @@ export function VoiceoverStudio(props: {
                   <summary className="cursor-pointer text-xs font-medium text-muted">AI script generator</summary>
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <input className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" placeholder="Topic or context" value={topic} onChange={(e) => setTopic(e.target.value)} />
-                    <select className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={preset} onChange={(e) => setPreset(e.target.value)}>
-                      {PRESETS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
+                    <GlassSelect
+                      value={preset}
+                      options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+                      onChange={(value) => setPreset(value)}
+                    />
                     <input className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" placeholder="Tone (optional)" value={tone} onChange={(e) => setTone(e.target.value)} />
                     <input className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" placeholder="Target audience (optional)" value={audience} onChange={(e) => setAudience(e.target.value)} />
                     <input type="number" min={10} max={600} className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))} />
                     {mode === "explainer" && (
-                      <select className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={explainerStyle} onChange={(e) => setExplainerStyle(e.target.value)}>
-                        {EXPLAINER_STYLES.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
+                      <GlassSelect
+                        value={explainerStyle}
+                        options={EXPLAINER_STYLES.map((s) => ({ value: s, label: s }))}
+                        onChange={(value) => setExplainerStyle(value)}
+                      />
                     )}
                     <textarea className="sm:col-span-2 rounded-lg border border-white/10 bg-black/30 p-2 text-xs" placeholder="Additional instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} />
                   </div>
@@ -644,13 +641,11 @@ export function VoiceoverStudio(props: {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="text-xs text-muted">
                   Target language
-                  <select className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={dubTarget} onChange={(e) => setDubTarget(e.target.value)}>
-                    {COMMON_LANGS.map((l) => (
-                      <option key={l} value={l}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
+                  <GlassSelect
+                    value={dubTarget}
+                    options={COMMON_LANGS.map((l) => ({ value: l, label: l }))}
+                    onChange={(value) => setDubTarget(value)}
+                  />
                 </label>
                 <label className="text-xs text-muted">
                   Original audio volume
@@ -680,33 +675,31 @@ export function VoiceoverStudio(props: {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="text-xs text-muted">
                 Provider
-                <select className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={provider} onChange={(e) => { setProvider(e.target.value); setVoiceId(""); }}>
-                  {providers.map((p) => (
-                    <option key={p.capabilities.provider} value={p.capabilities.provider} disabled={!p.capabilities.configured || !p.capabilities.enabled}>
-                      {p.capabilities.label} {p.capabilities.configured ? "" : "(not configured)"}
-                    </option>
-                  ))}
-                </select>
+                <GlassSelect
+                  value={provider}
+                  options={providers.map((p) => ({
+                    value: p.capabilities.provider,
+                    label: p.capabilities.configured ? p.capabilities.label : `${p.capabilities.label} (not configured)`,
+                    disabled: !p.capabilities.configured || !p.capabilities.enabled,
+                  }))}
+                  onChange={(value) => { setProvider(value); setVoiceId(""); }}
+                />
               </label>
               <label className="text-xs text-muted">
                 Language
-                <select className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={language} onChange={(e) => setLanguage(e.target.value)}>
-                  {(availableLanguages.length ? availableLanguages : COMMON_LANGS).map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
+                <GlassSelect
+                  value={language}
+                  options={(availableLanguages.length ? availableLanguages : COMMON_LANGS).map((l) => ({ value: l, label: l }))}
+                  onChange={(value) => setLanguage(value)}
+                />
               </label>
               <label className="text-xs text-muted">
                 Style
-                <select className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={style} onChange={(e) => setStyle(e.target.value)}>
-                  {STYLES.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                <GlassSelect
+                  value={style}
+                  options={STYLES.map((s) => ({ value: s.id, label: s.label }))}
+                  onChange={(value) => setStyle(value)}
+                />
               </label>
               <label className="text-xs text-muted">
                 Speed: {speed.toFixed(2)}x
@@ -794,12 +787,16 @@ export function VoiceoverStudio(props: {
                 <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted" />
                 <input className="w-full rounded-lg border border-white/10 bg-black/30 py-2 pl-7 pr-2 text-xs" placeholder="Search voices" value={voiceSearch} onChange={(e) => setVoiceSearch(e.target.value)} />
               </div>
-              <select className="rounded-lg border border-white/10 bg-black/30 p-2 text-xs" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
-                <option value="all">All</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="neutral">Neutral</option>
-              </select>
+              <GlassSelect
+                value={genderFilter}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "male", label: "Male" },
+                  { value: "female", label: "Female" },
+                  { value: "neutral", label: "Neutral" },
+                ]}
+                onChange={(value) => setGenderFilter(value)}
+              />
             </div>
             <div className="max-h-72 overflow-y-auto space-y-1">
               {filteredVoices.length === 0 && <p className="text-xs text-muted">No voices match. {loadingVoices ? "Loading…" : ""}</p>}

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1020,7 +1021,7 @@ export function ClipEditor({
                           />
                           <div
                             role="listbox"
-                            className="absolute left-0 right-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-2xl"
+                            className="glass-surface glass-select-popup z-50 max-h-60"
                           >
                             {(
                               [
@@ -1036,11 +1037,7 @@ export function ClipEditor({
                                 type="button"
                                 role="option"
                                 aria-selected={settings.reframeMode === value}
-                                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                                  settings.reframeMode === value
-                                    ? "bg-violet-500/20 text-mist"
-                                    : "text-mist hover:bg-panel-2"
-                                }`}
+                                className="glass-option justify-between"
                                 onClick={() => {
                                   update("reframeMode", value);
                                   setReframeModeOpen(false);
@@ -1059,39 +1056,39 @@ export function ClipEditor({
                     <>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <Field label="Subject">
-                          <select
-                            className="select"
+                          <GlassSelect
                             value={settings.reframeSubject}
-                            onChange={(e) => update("reframeSubject", e.target.value)}
-                          >
-                            <option value="auto">Automatic</option>
-                            <option value="person1">Person 1</option>
-                            <option value="person2">Person 2</option>
-                            <option value="person3">Person 3</option>
-                          </select>
+                            options={[
+                              { value: "auto", label: "Automatic" },
+                              { value: "person1", label: "Person 1" },
+                              { value: "person2", label: "Person 2" },
+                              { value: "person3", label: "Person 3" },
+                            ]}
+                            onChange={(value) => update("reframeSubject", value)}
+                          />
                         </Field>
                         <Field label="Sensitivity">
-                          <select
-                            className="select"
+                          <GlassSelect
                             value={settings.reframeSensitivity}
-                            onChange={(e) => update("reframeSensitivity", e.target.value)}
-                          >
-                            <option value="low">Low</option>
-                            <option value="balanced">Balanced</option>
-                            <option value="high">High</option>
-                          </select>
+                            options={[
+                              { value: "low", label: "Low" },
+                              { value: "balanced", label: "Balanced" },
+                              { value: "high", label: "High" },
+                            ]}
+                            onChange={(value) => update("reframeSensitivity", value)}
+                          />
                         </Field>
                         <Field label="Camera movement">
-                          <select
-                            className="select"
+                          <GlassSelect
                             value={cameraValue}
-                            onChange={(e) => update("reframeCamera", e.target.value)}
-                          >
-                            <option value="smooth">Smooth</option>
-                            <option value="dynamic">Dynamic</option>
-                            <option value="fast">Fast</option>
-                            <option value="cinematic">Cinematic</option>
-                          </select>
+                            options={[
+                              { value: "smooth", label: "Smooth" },
+                              { value: "dynamic", label: "Dynamic" },
+                              { value: "fast", label: "Fast" },
+                              { value: "cinematic", label: "Cinematic" },
+                            ]}
+                            onChange={(value) => update("reframeCamera", value)}
+                          />
                         </Field>
                         <Field label="Zoom" hint={`${Math.round(settings.reframeZoom * 100)}%`}>
                           <input
@@ -1353,17 +1350,17 @@ export function ClipEditor({
                   </span>
                 </label>
                 <Field label="Watermark position">
-                  <select
-                    className="select"
+                  <GlassSelect
                     value={settings.watermarkPosition}
-                    onChange={(e) => update("watermarkPosition", e.target.value)}
+                    options={[
+                      { value: "top-left", label: "Top left" },
+                      { value: "top-right", label: "Top right" },
+                      { value: "bottom-left", label: "Bottom left" },
+                      { value: "bottom-right", label: "Bottom right" },
+                    ]}
+                    onChange={(value) => update("watermarkPosition", value)}
                     disabled={!settings.watermark}
-                  >
-                    <option value="top-left">Top left</option>
-                    <option value="top-right">Top right</option>
-                    <option value="bottom-left">Bottom left</option>
-                    <option value="bottom-right">Bottom right</option>
-                  </select>
+                  />
                 </Field>
                 <Link href="/dashboard/templates" className="btn btn-secondary btn-sm">
                   <Sparkles size={14} /> Manage brand templates

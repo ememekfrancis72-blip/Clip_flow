@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import { Check, KeyRound, Save, ShieldCheck, User } from "lucide-react";
 import { GoogleButton } from "./auth-form";
 import { Spinner } from "./ui";
@@ -189,28 +190,28 @@ export function SettingsForm({
           </div>
           <div>
             <label className="label" htmlFor="resolution">Export preference</label>
-            <select
+            <GlassSelect
               id="resolution"
-              className="select"
-              value={form.defaultResolution}
-              onChange={(e) => update("defaultResolution", Number(e.target.value))}
-            >
-              <option value={720}>720p</option>
-              <option value={1080} disabled={user.plan !== "pro"}>1080p {user.plan !== "pro" ? "(Pro)" : ""}</option>
-            </select>
+              value={String(form.defaultResolution)}
+              options={[
+                { value: "720", label: "720p" },
+                { value: "1080", label: `1080p ${user.plan !== "pro" ? "(Pro)" : ""}`, disabled: user.plan !== "pro" },
+              ]}
+              onChange={(value) => update("defaultResolution", Number(value))}
+            />
           </div>
           <div>
             <label className="label" htmlFor="position">Caption position</label>
-            <select
+            <GlassSelect
               id="position"
-              className="select"
               value={form.captionPosition}
-              onChange={(e) => update("captionPosition", e.target.value)}
-            >
-              <option value="top">Top</option>
-              <option value="middle">Middle</option>
-              <option value="bottom">Bottom</option>
-            </select>
+              options={[
+                { value: "top", label: "Top" },
+                { value: "middle", label: "Middle" },
+                { value: "bottom", label: "Bottom" },
+              ]}
+              onChange={(value) => update("captionPosition", value)}
+            />
           </div>
           <div>
             <span className="label">Fill mode</span>

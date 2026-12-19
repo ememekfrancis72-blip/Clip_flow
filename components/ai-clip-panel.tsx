@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import {
   Loader2,
   Sparkles,
@@ -317,31 +318,46 @@ export function AiClipPanel({ projectId, initialPrompt }: { projectId: string; i
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-xs text-muted">
             Clip duration
-            <select value={duration} onChange={(e) => setDuration(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-2 py-1.5 text-sm text-mist">
-              {DURATIONS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-            </select>
+            <GlassSelect
+              value={duration}
+              options={DURATIONS.map((d) => ({ value: d.id, label: d.label }))}
+              onChange={(value) => setDuration(value)}
+            />
           </label>
           <label className="text-xs text-muted">
             Number of clips
-            <select value={count} onChange={(e) => setCount(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-2 py-1.5 text-sm text-mist">
-              {[3, 5, 10, 15].map((n) => <option key={n} value={n}>{n} clips</option>)}
-              <option value={999}>Find all</option>
-            </select>
+            <GlassSelect
+              value={String(count)}
+              options={[
+                { value: "3", label: "3 clips" },
+                { value: "5", label: "5 clips" },
+                { value: "10", label: "10 clips" },
+                { value: "15", label: "15 clips" },
+                { value: "999", label: "Find all" },
+              ]}
+              onChange={(value) => setCount(Number(value))}
+            />
           </label>
           <label className="text-xs text-muted">
             Selection preference
-            <select value={pref} onChange={(e) => setPref(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-2 py-1.5 text-sm text-mist">
-              {PREFS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
+            <GlassSelect
+              value={pref}
+              options={PREFS.map((p) => ({ value: p.id, label: p.label }))}
+              onChange={(value) => setPref(value)}
+            />
           </label>
           <label className="text-xs text-muted">
             Output format
-            <select value={aspect} onChange={(e) => setAspect(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-2 py-1.5 text-sm text-mist">
-              <option value="9:16">9:16 Vertical</option>
-              <option value="16:9">16:9 Landscape</option>
-              <option value="1:1">1:1 Square</option>
-              <option value="4:5">4:5 Portrait</option>
-            </select>
+            <GlassSelect
+              value={aspect}
+              options={[
+                { value: "9:16", label: "9:16 Vertical" },
+                { value: "16:9", label: "16:9 Landscape" },
+                { value: "1:1", label: "1:1 Square" },
+                { value: "4:5", label: "4:5 Portrait" },
+              ]}
+              onChange={(value) => setAspect(value)}
+            />
           </label>
         </div>
       )}

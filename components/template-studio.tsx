@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 import { Check, ImagePlus, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { Badge, Spinner, cx } from "./ui";
 import { useToast } from "./toast";
@@ -321,17 +322,17 @@ export function TemplateStudio({
               Apply the logo as a watermark by default
             </label>
             <div className="mt-2">
-              <select
-                className="select"
+              <GlassSelect
                 value={settings.watermarkPosition}
-                onChange={(e) => update("watermarkPosition", e.target.value)}
+                options={[
+                  { value: "top-left", label: "Top left" },
+                  { value: "top-right", label: "Top right" },
+                  { value: "bottom-left", label: "Bottom left" },
+                  { value: "bottom-right", label: "Bottom right" },
+                ]}
+                onChange={(value) => update("watermarkPosition", value)}
                 disabled={!logo}
-              >
-                <option value="top-left">Top left</option>
-                <option value="top-right">Top right</option>
-                <option value="bottom-left">Bottom left</option>
-                <option value="bottom-right">Bottom right</option>
-              </select>
+              />
             </div>
           </section>
 

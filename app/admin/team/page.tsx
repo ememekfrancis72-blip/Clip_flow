@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { GlassSelect } from "@/components/glass";
 
 export default function AdminTeamPage() {
   const [data, setData] = useState<{ members: any[]; invitations: any[]; limit: number } | null>(null);
@@ -38,11 +39,15 @@ export default function AdminTeamPage() {
       <p className="mb-2 text-sm text-muted">Limit: {data.limit} active members.</p>
       <div className="mb-4 flex flex-wrap gap-2">
         <input className="rounded border border-white/10 bg-black/30 px-2 py-1 text-sm" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <select className="rounded border border-white/10 bg-black/30 px-2 py-1 text-sm" value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="internal_tester">Internal tester</option>
-          <option value="support">Support</option>
-          <option value="super_admin">Super admin</option>
-        </select>
+        <GlassSelect
+          value={role}
+          options={[
+            { value: "internal_tester", label: "Internal tester" },
+            { value: "support", label: "Support" },
+            { value: "super_admin", label: "Super admin" },
+          ]}
+          onChange={(value) => setRole(value)}
+        />
         <button className="rounded bg-purple-600 px-3 py-1 text-sm" onClick={invite}>Invite</button>
       </div>
       <h2 className="mb-2 text-lg">Members</h2>

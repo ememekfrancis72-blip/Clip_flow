@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Search, Settings2, ShieldAlert, Wallet } from "lucide-react";
 import { Badge, cx } from "./ui";
+import { GlassSelect } from "./glass";
 import { useToast } from "./toast";
 
 type Row = Record<string, unknown>;
@@ -234,17 +235,17 @@ export function AdminAffiliatePanel({ data }: { data: AdminAffiliateData }) {
           </label>
           <div>
             <label className="label" htmlFor="commission-type">Commission type</label>
-            <select
+            <GlassSelect
               id="commission-type"
-              className="select"
               value={form.commissionType}
-              onChange={(e) =>
-                setForm({ ...form, commissionType: e.target.value as "first_only" | "recurring" })
+              options={[
+                { value: "recurring", label: "Recurring" },
+                { value: "first_only", label: "First payment only" },
+              ]}
+              onChange={(value) =>
+                setForm({ ...form, commissionType: value as "first_only" | "recurring" })
               }
-            >
-              <option value="recurring">Recurring</option>
-              <option value="first_only">First payment only</option>
-            </select>
+            />
           </div>
           <Field label="First-payment rate (%)">
             <input
