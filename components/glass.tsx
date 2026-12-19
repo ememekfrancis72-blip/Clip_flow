@@ -167,6 +167,7 @@ export function GlassSelect({
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;
+            const rich = !!(option.description || option.icon);
             return (
               <button
                 key={option.value}
@@ -175,28 +176,34 @@ export function GlassSelect({
                 aria-selected={isSelected}
                 aria-disabled={option.disabled}
                 tabIndex={index === highlighted ? 0 : -1}
-                className={cx("glass-option", "items-start")}
+                className={cx("glass-option", rich && "items-start")}
                 onClick={() => selectOption(option)}
                 onMouseEnter={() => setHighlighted(index)}
               >
-                <span
-                  aria-hidden
-                  className={cx(
-                    "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                    isSelected
-                      ? "border-violet-soft bg-violet-soft/30"
-                      : "border-white/25 bg-white/5"
-                  )}
-                >
-                  {isSelected && <span className="h-2 w-2 rounded-full bg-violet-soft" />}
-                </span>
-                {option.icon && <span className="shrink-0 text-base leading-none" aria-hidden>{option.icon}</span>}
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{option.label}</span>
-                  {option.description && (
-                    <span className="block text-xs text-muted leading-snug">{option.description}</span>
-                  )}
-                </span>
+                {rich ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className={cx(
+                        "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                        isSelected
+                          ? "border-violet-soft bg-violet-soft/30"
+                          : "border-white/25 bg-white/5"
+                      )}
+                    >
+                      {isSelected && <span className="h-2 w-2 rounded-full bg-violet-soft" />}
+                    </span>
+                    {option.icon && <span className="shrink-0 text-base leading-none" aria-hidden>{option.icon}</span>}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{option.label}</span>
+                      {option.description && (
+                        <span className="block text-xs text-muted leading-snug">{option.description}</span>
+                      )}
+                    </span>
+                  </>
+                ) : (
+                  option.label
+                )}
               </button>
             );
           })}
