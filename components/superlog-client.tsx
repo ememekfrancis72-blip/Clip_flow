@@ -12,12 +12,7 @@ export function SuperlogClient() {
     const ingestKey = process.env.NEXT_PUBLIC_SUPERLOG_INGEST_KEY;
     if (!ingestKey) return;
     started = true;
-    init({
-      service: "clipflow",
-      ingestKey,
-      endpoint: "https://superlog.sh/api/ingest",
-      environment: process.env.NODE_ENV,
-    });
+    init();
   }, []);
   return null;
 }

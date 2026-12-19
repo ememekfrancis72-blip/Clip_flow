@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useState, useRef, type PointerEvent, type ReactNode } from "react";
 import {
   Clapperboard,
   ChevronDown,
@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Badge, Logo, cx } from "./ui";
 import { ThemeToggle } from "./theme-toggle";
+import { FloatingMenu } from "./floating-menu";
 
 type User = {
   name: string;
@@ -98,6 +99,8 @@ export function DashboardShell({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState<"header" | "sidebar" | null>(null);
+  const headerAccountRef = useRef<HTMLButtonElement>(null);
+  const sidebarAccountRef = useRef<HTMLButtonElement>(null);
 
   function trackGlass(event: PointerEvent<HTMLElement>) {
     const el = event.currentTarget;
@@ -120,7 +123,7 @@ export function DashboardShell({
     if (!menuOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Element | null;
-      if (!target?.closest("[data-account-menu], [data-account-menu-panel]")) setMenuOpen(null);
+      if (!target?.closest("[data-account-menu]")) setMenuOpen(null);
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setMenuOpen(null);
@@ -265,8 +268,8 @@ export function DashboardShell({
 
   const accountMenu = (
     <div
-      data-account-menu-panel
-      className="glass-surface glass-menu fixed inset-x-3 bottom-3 z-50 w-auto max-w-[calc(100vw-1.5rem)] overflow-hidden sm:absolute sm:inset-auto sm:right-0 sm:top-[calc(100%+0.5rem)] sm:w-72 sm:max-w-none"
+      className="glass-surface glass-menu absolute right-0 top-[calc(100%+0.5rem)] z-50 overflow-hidden"
+      style={{ width: 290, maxWidth: "calc(100vw - 1rem)", maxHeight: "calc(100dvh - 2rem)" }}
       onPointerMove={trackGlass}
       onPointerLeave={restGlass}
       role="menu"
@@ -328,6 +331,7 @@ export function DashboardShell({
         aria-haspopup="menu"
         aria-expanded={menuOpen === "sidebar"}
         aria-label="Open account menu"
+        ref={sidebarAccountRef}
       >
         <Avatar user={user} size={34} />
         <div className="min-w-0 flex-1">
@@ -339,7 +343,17 @@ export function DashboardShell({
         </div>
         <ChevronDown size={15} className="shrink-0 text-muted" />
       </button>
-      {menuOpen === "sidebar" && accountMenu}
+      {menuOpen === "sidebar" && (
+        <FloatingMenu
+          reference={sidebarAccountRef}
+          menu={accountMenu}
+          placement="right"
+          align="start"
+          maxWidth={320}
+          maxHeight={360}
+          zIndex={70}
+        />
+      )}
     </div>
   );
 
@@ -434,10 +448,21 @@ export function DashboardShell({
                 aria-expanded={menuOpen === "header"}
                 aria-label="Open account menu"
                 data-testid="account-menu-button"
+                ref={headerAccountRef}
               >
                 <Avatar user={user} size={34} />
               </button>
-              {menuOpen === "header" && accountMenu}
+              {menuOpen === "header" && (
+                <FloatingMenu
+                  reference={headerAccountRef}
+                  menu={accountMenu}
+                  placement="bottom"
+                  align="end"
+                  maxWidth={320}
+                  maxHeight={360}
+                  zIndex={70}
+                />
+              )}
             </div>
           </div>
         </header>

@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  FileAudio,
   Film,
   Gamepad2,
   Link2,
@@ -17,9 +16,9 @@ import {
   RefreshCw,
   Sparkles,
   Trash2,
-  Twitch,
   Wand2,
-  Youtube,
+  FileAudio,
+  Video as Youtube,
 } from "lucide-react";
 import { Badge, EmptyState, ProgressBar, ProvidersNote, Spinner } from "./ui";
 import { ClipGrid, type ClipData } from "./clip-grid";
@@ -74,7 +73,7 @@ type ClipApi = ClipData & { settings: Record<string, unknown> };
 
 const PLATFORM_ICON: Record<Platform, typeof Youtube> = {
   youtube: Youtube,
-  twitch: Twitch,
+  twitch: Youtube,
   kick: Gamepad2,
 };
 
@@ -519,7 +518,7 @@ export function ProjectView({ projectId, providers, maxUploadMb, aiAgent }: {
                       href={`/api/import/twitch/connect?project=${encodeURIComponent(project.id)}`}
                       className="btn btn-secondary btn-sm mt-2"
                     >
-                      <Twitch size={14} /> {data.twitch.connected ? "Reconnect Twitch" : "Connect Twitch"}
+                      <Link2 size={14} /> {data.twitch.connected ? "Reconnect Twitch" : "Connect Twitch"}
                     </a>
                   ) : (
                     <p className="mt-2 text-[0.68rem] text-amber-200/90">

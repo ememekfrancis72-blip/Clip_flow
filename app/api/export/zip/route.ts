@@ -1,5 +1,8 @@
 import fs from "node:fs";
-import archiver from "archiver";
+import { Archiver } from "archiver";
+
+
+
 import { getDb, now, uid } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { fail, isSameOrigin } from "@/lib/api";
@@ -42,7 +45,7 @@ export async function POST(req: Request) {
     )
     .run(exportId, user.id, renderable[0].project_id, JSON.stringify(renderable.map((c) => c.id)), now());
 
-  const archive = archiver("zip", { zlib: { level: 6 } });
+  const archiveTyped = (Archiver as unknown as { create: (format: string, opts?: unknown) => Archiver }).create("zip", { zlib: { level: 6 } }) as Archiver & { on(event: string, listener: (...args: unknown[]) => void): Archiver };
   const used = new Set<string>();
 
   for (const clip of renderable) {
@@ -54,28 +57,29 @@ export async function POST(req: Request) {
       i += 1;
     }
     used.add(name);
-    archive.append(fs.createReadStream(resolveKey(clip.video_key!)), { name });
+    archiveTyped.append(fs.createReadStream(resolveKey(clip.video_key!)), { name });
   }
 
-  archive.on("end", () => {
+  archiveTyped.on("end", () => {
+    const archive = archiveTyped as unknown as { pointer: () => number };
     getDb()
       .prepare("UPDATE exports SET status = 'completed', size = ? WHERE id = ?")
-      .run(archive.pointer(), exportId);
+      .run((archive as unknown as { pointer: () => number }).pointer(), exportId);
   });
-  archive.on("error", (error) => {
+  archiveTyped.on("error", (error: Error) => {
     console.error("[clipflow] zip export failed", error);
     getDb().prepare("UPDATE exports SET status = 'failed' WHERE id = ?").run(exportId);
   });
-  archive.finalize();
+  archiveTyped.finalize();
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      archive.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-      archive.on("end", () => controller.close());
-      archive.on("error", (error) => controller.error(error));
+      archiveTyped.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
+      archiveTyped.on("end", () => controller.close());
+      archiveTyped.on("error", (error: Error) => controller.error(error));
     },
     cancel() {
-      archive.abort();
+      archiveTyped.abort();
     },
   });
 
