@@ -1,16 +1,10 @@
 # ClipFlow production image.
 # Long-running Node process with FFmpeg and a writable disk; runs the repo Dockerfile.
-FROM node:22-bookworm-slim AS deps
-WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
-COPY package.json package-lock.json ./
-# postinstall (static ffmpeg copy) is skipped here; the runner installs ffmpeg via apt.
-RUN npm ci --ignore-scripts --no-audit --no-fund
-
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY --from=deps /app/node_modules ./node_modules
+COPY package.json package-lock.json ./
+RUN npm install -g yarn@1.22.22 --force && yarn install
 COPY . .
 RUN npm run build
 
@@ -29,7 +23,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/requirements-face.txt ./requirements-face.txt
-COPY --from=build /app/next.config.ts ./next.config.ts
+COPY --from=build /app/next.config.mjs ./next.config.mjs
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/public ./public
