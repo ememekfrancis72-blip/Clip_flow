@@ -1834,10 +1834,8 @@ export function FileManager() {
                 type="button"
                 role="menuitem"
                 disabled={disabled}
-                className={cx(
-                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-40",
-                  danger ? "text-red-300 hover:bg-panel-2" : "text-mist hover:bg-panel-2",
-                )}
+                className="glass-option"
+                style={danger ? { color: "var(--danger)" } : undefined}
                 onClick={() => {
                   setMenu(null);
                   action();
