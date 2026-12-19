@@ -2,6 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+import {
+  useFloating,
+  offset,
+  flip,
+  shift,
+  size,
+  autoUpdate,
+  FloatingPortal,
+  useDismiss,
+  useInteractions,
+} from "@floating-ui/react";
 import { cx } from "./ui";
 
 export type GlassSelectOption = {
@@ -43,7 +54,7 @@ function useGlassMenuState() {
     else setOpen(true);
   }, [open, close]);
 
-  return { open, closing, toggle, close };
+  return { open, closing, toggle, close, setOpen };
 }
 
 export function GlassSelect({
@@ -67,40 +78,49 @@ export function GlassSelect({
   "aria-label"?: string;
   id?: string;
 }) {
-  const { open, closing, toggle, close } = useGlassMenuState();
+  const { open, closing, toggle, close, setOpen } = useGlassMenuState();
   const [highlighted, setHighlighted] = useState(0);
-  const rootRef = useRef<HTMLSpanElement>(null);
-  const popupRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const selectedIndex = options.findIndex((option) => option.value === value);
   const activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
 
-  // Close on outside pointer down.
+  const { refs, floatingStyles, context } = useFloating({
+    open: open || closing,
+    onOpenChange: (next) => {
+      if (!next) close();
+      else setOpen(true);
+    },
+    strategy: "fixed",
+    placement: align === "end" ? "bottom-end" : "bottom-start",
+    middleware: [
+      offset(6),
+      flip({ fallbackAxisSideDirection: "start", padding: 8 }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableWidth, availableHeight, elements }) {
+          Object.assign(elements.floating.style, {
+            maxWidth: `${Math.max(160, availableWidth)}px`,
+            maxHeight: `${Math.max(120, availableHeight)}px`,
+          });
+        },
+      }),
+    ],
+    whileElementsMounted: autoUpdate,
+  });
+
+  const dismiss = useDismiss(context, { outsidePress: true, escapeKey: true });
+  const { getReferenceProps, getFloatingProps } = useInteractions([dismiss]);
+
+  // Move focus to highlighted option when popup opens or highlight changes.
   useEffect(() => {
     if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close();
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open, close]);
-
-  // Close on Escape.
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") close();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, close]);
-
-  // Move focus to the highlighted option when the popup opens or the highlight changes.
-  useEffect(() => {
-    if (!open || !popupRef.current) return;
-    const buttons = popupRef.current.querySelectorAll<HTMLElement>('[role="option"]');
+    const node = refs.floating.current;
+    if (!node) return;
+    const buttons = node.querySelectorAll<HTMLElement>('[role="option"]');
     if (buttons[highlighted]) buttons[highlighted].focus();
-  }, [open, highlighted]);
+  }, [open, highlighted, refs.floating]);
 
   function selectOption(option: GlassSelectOption) {
     if (option.disabled) return;
@@ -141,75 +161,86 @@ export function GlassSelect({
   const selectedLabel = options.find((option) => option.value === value)?.label ?? placeholder ?? "";
 
   return (
-    <span ref={rootRef} className="relative inline-block">
+    <>
       <button
         type="button"
+        ref={(node) => {
+          triggerRef.current = node;
+          refs.setReference(node);
+        }}
         id={id}
         className={cx("glass-trigger", className)}
-        onClick={toggle}
+        onClick={() => {
+          if (disabled) return;
+          toggle();
+          setHighlighted(activeIndex);
+        }}
         onKeyDown={onTriggerKeyDown}
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        {...getReferenceProps()}
       >
         <span className="truncate">{selectedLabel}</span>
         <ChevronDown size={14} className="shrink-0" aria-hidden />
       </button>
       {(open || closing) && (
-        <div
-          ref={popupRef}
-          role="listbox"
-          tabIndex={-1}
-          aria-label={ariaLabel}
-          className={cx("glass-surface", "glass-select-popup", align === "end" && "glass-menu-end")}
-          onKeyDown={onPopupKeyDown}
-        >
-          {options.map((option, index) => {
-            const isSelected = option.value === value;
-            const rich = !!(option.description || option.icon);
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                aria-disabled={option.disabled}
-                tabIndex={index === highlighted ? 0 : -1}
-                className={cx("glass-option", rich && "items-start")}
-                onClick={() => selectOption(option)}
-                onMouseEnter={() => setHighlighted(index)}
-              >
-                {rich ? (
-                  <>
-                    <span
-                      aria-hidden
-                      className={cx(
-                        "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                        isSelected
-                          ? "border-violet-soft bg-violet-soft/30"
-                          : "border-white/25 bg-white/5"
-                      )}
-                    >
-                      {isSelected && <span className="h-2 w-2 rounded-full bg-violet-soft" />}
-                    </span>
-                    {option.icon && <span className="shrink-0 text-base leading-none" aria-hidden>{option.icon}</span>}
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-medium">{option.label}</span>
-                      {option.description && (
-                        <span className="block text-xs text-muted leading-snug">{option.description}</span>
-                      )}
-                    </span>
-                  </>
-                ) : (
-                  option.label
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <FloatingPortal>
+          <div
+            ref={refs.setFloating}
+            role="listbox"
+            tabIndex={-1}
+            aria-label={ariaLabel}
+            style={floatingStyles}
+            className={cx("glass-surface", "glass-select-popup", closing && "closing")}
+            onKeyDown={onPopupKeyDown}
+            {...getFloatingProps()}
+          >
+            {options.map((option, index) => {
+              const isSelected = option.value === value;
+              const rich = !!(option.description || option.icon);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  aria-disabled={option.disabled}
+                  tabIndex={index === highlighted ? 0 : -1}
+                  className={cx("glass-option", rich && "items-start")}
+                  onClick={() => selectOption(option)}
+                  onMouseEnter={() => setHighlighted(index)}
+                >
+                  {rich ? (
+                    <>
+                      <span
+                        aria-hidden
+                        className={cx(
+                          "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                          isSelected ? "border-violet-soft bg-violet-soft/30" : "border-white/25 bg-white/5"
+                        )}
+                      >
+                        {isSelected && <span className="h-2 w-2 rounded-full bg-violet-soft" />}
+                      </span>
+                      {option.icon && <span className="shrink-0 text-base leading-none" aria-hidden>{option.icon}</span>}
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">{option.label}</span>
+                        {option.description && (
+                          <span className="block text-xs text-muted leading-snug">{option.description}</span>
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    option.label
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </FloatingPortal>
       )}
-    </span>
+    </>
   );
 }
 
@@ -226,37 +257,45 @@ export function GlassMenu({
   className?: string;
   "aria-label"?: string;
 }) {
-  const { open, closing, toggle, close } = useGlassMenuState();
+  const { open, closing, toggle, close, setOpen } = useGlassMenuState();
   const [highlighted, setHighlighted] = useState(0);
-  const rootRef = useRef<HTMLSpanElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLSpanElement | null>(null);
 
-  // Close on outside pointer down.
+  const { refs, floatingStyles, context } = useFloating({
+    open: open || closing,
+    onOpenChange: (next) => {
+      if (!next) close();
+      else setOpen(true);
+    },
+    strategy: "fixed",
+    placement: align === "end" ? "bottom-end" : "bottom-start",
+    middleware: [
+      offset(6),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableWidth, availableHeight, elements }) {
+          Object.assign(elements.floating.style, {
+            maxWidth: `${Math.max(160, availableWidth)}px`,
+            maxHeight: `${Math.max(120, availableHeight)}px`,
+          });
+        },
+      }),
+    ],
+    whileElementsMounted: autoUpdate,
+  });
+
+  const dismiss = useDismiss(context, { outsidePress: true, escapeKey: true });
+  const { getReferenceProps, getFloatingProps } = useInteractions([dismiss]);
+
   useEffect(() => {
     if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close();
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open, close]);
-
-  // Close on Escape.
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") close();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, close]);
-
-  // Move focus to the highlighted item when the menu opens or the highlight changes.
-  useEffect(() => {
-    if (!open || !menuRef.current) return;
-    const buttons = menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    const node = refs.floating.current;
+    if (!node) return;
+    const buttons = node.querySelectorAll<HTMLElement>('[role="menuitem"]');
     if (buttons[highlighted]) buttons[highlighted].focus();
-  }, [open, highlighted]);
+  }, [open, highlighted, refs.floating]);
 
   function runItem(item: GlassMenuItem) {
     if (item.disabled) return;
@@ -285,47 +324,51 @@ export function GlassMenu({
     }
   }
 
-  const firstLabel = items[0]?.label;
-
   return (
-    <span ref={rootRef} className="relative inline-block">
-      {trigger ?? (
-        <button
-          type="button"
-          className="glass-trigger"
-          onClick={toggle}
-          aria-haspopup="menu"
-          aria-expanded={open}
-        >
-          <span className="truncate">{firstLabel}</span>
-          <ChevronDown size={14} className="shrink-0" aria-hidden />
-        </button>
-      )}
+    <span
+      ref={(node) => {
+        triggerRef.current = node;
+        refs.setReference(node);
+      }}
+      className="relative inline-block"
+    >
+      <span onClick={() => { if (open) close(); else { setOpen(true); setHighlighted(0); } }} {...getReferenceProps()}>
+        {trigger ?? (
+          <button type="button" className="glass-trigger" aria-haspopup="menu" aria-expanded={open}>
+            <span className="truncate">{items[0]?.label}</span>
+            <ChevronDown size={14} className="shrink-0" aria-hidden />
+          </button>
+        )}
+      </span>
       {(open || closing) && (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={ariaLabel}
-          className={cx("glass-surface", "glass-menu", align === "end" && "glass-menu-end", className)}
-          onKeyDown={onMenuKeyDown}
-        >
-          {items.map((item, index) => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              aria-disabled={item.disabled}
-              aria-selected={item.selected}
-              tabIndex={index === highlighted ? 0 : -1}
-              className={cx("glass-option")}
-              onClick={() => runItem(item)}
-              onMouseEnter={() => setHighlighted(index)}
-            >
-              {item.icon}
-              <span className="truncate">{item.label}</span>
-            </button>
-          ))}
-        </div>
+        <FloatingPortal>
+          <div
+            ref={refs.setFloating}
+            role="menu"
+            aria-label={ariaLabel}
+            style={floatingStyles}
+            className={cx("glass-surface", "glass-menu", closing && "closing", className)}
+            onKeyDown={onMenuKeyDown}
+            {...getFloatingProps()}
+          >
+            {items.map((item, index) => (
+              <button
+                key={item.key}
+                type="button"
+                role="menuitem"
+                aria-disabled={item.disabled}
+                aria-selected={item.selected}
+                tabIndex={index === highlighted ? 0 : -1}
+                className={cx("glass-option")}
+                onClick={() => runItem(item)}
+                onMouseEnter={() => setHighlighted(index)}
+              >
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </FloatingPortal>
       )}
     </span>
   );

@@ -610,6 +610,7 @@
   top: 100%;
   left: 0;
   z-index: 60;
+  max-width: calc(100vw - 1rem);
   padding: 0.35rem;
   max-height: min(24rem, calc(100dvh - 2rem));
   overflow-y: auto;
@@ -702,7 +703,7 @@
   left: 0;
   z-index: 60;
   min-width: 100%;
-  max-width: calc(100vw - 1.5rem);
+  max-width: calc(100vw - 1rem);
   max-height: min(26rem, calc(100dvh - 2rem));
   overflow-y: auto;
   overscroll-behavior: contain;

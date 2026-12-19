@@ -120,7 +120,7 @@ export function DashboardShell({
     if (!menuOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Element | null;
-      if (!target?.closest("[data-account-menu]")) setMenuOpen(null);
+      if (!target?.closest("[data-account-menu], [data-account-menu-panel]")) setMenuOpen(null);
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setMenuOpen(null);
@@ -265,7 +265,8 @@ export function DashboardShell({
 
   const accountMenu = (
     <div
-      className="glass-surface glass-menu absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 overflow-hidden"
+      data-account-menu-panel
+      className="glass-surface glass-menu fixed inset-x-3 bottom-3 z-50 w-auto max-w-[calc(100vw-1.5rem)] overflow-hidden sm:absolute sm:inset-auto sm:right-0 sm:top-[calc(100%+0.5rem)] sm:w-72 sm:max-w-none"
       onPointerMove={trackGlass}
       onPointerLeave={restGlass}
       role="menu"
