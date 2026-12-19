@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Badge, ProgressBar, Spinner, cx } from "./ui";
+import { GlassSelect } from "@/components/glass";
 import { ImportLink } from "./import-link";
 import { CloudStorage } from "./cloud-storage";
 import { VideoTimeline } from "./video-timeline";
@@ -662,20 +663,17 @@ export function UploadStudio({ providers, plan, maxUploadMb, credits, initialUrl
           Recipe
         </label>
         <div className="min-w-0 flex-1">
-          <select
+          <GlassSelect
             id="recipe"
-            className="select rounded-xl bg-panel-2/70 font-medium"
             value={selectedRecipe}
-            onChange={(e) => applyRecipe(e.target.value)}
             disabled={busy}
-          >
-            {RECIPES.map((r) => (
-              <option key={r.id} value={r.id} disabled={!r.available}>
-                {r.name}
-                {r.available ? "" : " (coming soon)"}
-              </option>
-            ))}
-          </select>
+            options={RECIPES.map((r) => ({
+              value: r.id,
+              label: r.available ? r.name : `${r.name} (coming soon)`,
+              disabled: !r.available,
+            }))}
+            onChange={(value) => applyRecipe(value)}
+          />
         </div>
       </section>
 
@@ -700,33 +698,28 @@ export function UploadStudio({ providers, plan, maxUploadMb, credits, initialUrl
             <div className="grid grid-cols-2 gap-2">
               <label className="text-xs text-muted">
                 Clip length
-                <select
-                  className="select mt-1 rounded-xl bg-panel-2/70"
+                <GlassSelect
                   value={clipLengthValue}
-                  onChange={(e) => onClipLengthChange(e.target.value)}
                   disabled={busy}
-                >
-                  {CLIP_DURATIONS.map((d) => (
-                    <option key={d.id} value={d.id}>{d.label}</option>
-                  ))}
-                  <option value="exact">Exact length…</option>
-                  <option value="range">Custom min–max…</option>
-                </select>
+                  options={[
+                    ...CLIP_DURATIONS.map((d) => ({ value: d.id, label: d.label })),
+                    { value: "exact", label: "Exact length…" },
+                    { value: "range", label: "Custom min–max…" },
+                  ]}
+                  onChange={(value) => onClipLengthChange(value)}
+                />
               </label>
               <label className="text-xs text-muted">
                 Number of clips
-                <select
-                  className="select mt-1 rounded-xl bg-panel-2/70"
-                  value={clipCount}
-                  onChange={(e) => setClipCount(Number(e.target.value))}
+                <GlassSelect
+                  value={String(clipCount)}
                   disabled={busy}
-                >
-                  {counts.map((count) => (
-                    <option key={count} value={count}>
-                      {count === plan.maxClips ? `${count} (plan max)` : `${count} clips`}
-                    </option>
-                  ))}
-                </select>
+                  options={counts.map((count) => ({
+                    value: String(count),
+                    label: count === plan.maxClips ? `${count} (plan max)` : `${count} clips`,
+                  }))}
+                  onChange={(value) => setClipCount(Number(value))}
+                />
               </label>
             </div>
 
@@ -963,18 +956,18 @@ export function UploadStudio({ providers, plan, maxUploadMb, credits, initialUrl
           </label>
           <label className="block text-xs text-muted">
             Caption language
-            <select
-              className="input mt-1 rounded-xl bg-panel-2/70 text-xs"
+            <GlassSelect
               value={captionLanguage}
-              onChange={(e) => setCaptionLanguage(e.target.value)}
               disabled={busy}
-            >
-              <option value="auto">Original / Auto-detect</option>
-              <option value="en">English</option>
-              <option value="fr">French</option>
-              <option value="es">Spanish</option>
-              <option value="pt">Portuguese</option>
-            </select>
+              options={[
+                { value: "auto", label: "Original / Auto-detect" },
+                { value: "en", label: "English" },
+                { value: "fr", label: "French" },
+                { value: "es", label: "Spanish" },
+                { value: "pt", label: "Portuguese" },
+              ]}
+              onChange={(value) => setCaptionLanguage(value)}
+            />
           </label>
         </div>
       </section>

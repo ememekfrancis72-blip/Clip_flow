@@ -15,6 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Badge, cx } from "./ui";
+import { GlassSelect } from "./glass";
 import { useToast } from "./toast";
 
 type Wallet = {
@@ -395,16 +396,12 @@ export function AffiliateDashboard({ data }: { data: AffiliateDashboardData }) {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="label" htmlFor="wd-currency">Currency</label>
-                <select
+                <GlassSelect
                   id="wd-currency"
-                  className="select"
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                >
-                  {Object.keys(data.settings.minWithdrawal).map((code) => (
-                    <option key={code} value={code}>{code}</option>
-                  ))}
-                </select>
+                  options={Object.keys(data.settings.minWithdrawal).map((code) => ({ value: code, label: code }))}
+                  onChange={(value) => setCurrency(value)}
+                />
               </div>
               <div>
                 <label className="label" htmlFor="wd-amount">Amount ({currency})</label>
@@ -423,16 +420,12 @@ export function AffiliateDashboard({ data }: { data: AffiliateDashboardData }) {
             </div>
             <div>
               <label className="label" htmlFor="wd-method">Payout method</label>
-              <select
+              <GlassSelect
                 id="wd-method"
-                className="select"
                 value={method}
-                onChange={(e) => setMethod(e.target.value)}
-              >
-                {data.settings.payoutMethods.map((id) => (
-                  <option key={id} value={id}>{METHOD_LABELS[id] ?? id}</option>
-                ))}
-              </select>
+                options={data.settings.payoutMethods.map((id) => ({ value: id, label: METHOD_LABELS[id] ?? id }))}
+                onChange={(value) => setMethod(value)}
+              />
             </div>
             <div>
               <label className="label" htmlFor="wd-destination">Payout details</label>

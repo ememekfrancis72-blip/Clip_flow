@@ -38,6 +38,7 @@ import {
 import type { CleanupResult, FileKind, FmFile, FmFolder, FmStorage } from "@/lib/file-manager";
 import { useToast } from "./toast";
 import { cx } from "./ui";
+import { GlassSelect } from "./glass";
 
 type ListResponse = {
   files: FmFile[];
@@ -1226,35 +1227,27 @@ export function FileManager() {
 
           {/* Mobile folder/project selects */}
           <div className="grid grid-cols-2 gap-2 lg:hidden">
-            <select
-              className="select text-sm"
+            <GlassSelect
               value={folderId}
-              onChange={(event) => {
-                setView("files");
-                setFolderId(event.target.value);
-              }}
               aria-label="Filter by folder"
-            >
-              <option value="all">All folders</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name} ({folder.fileCount})
-                </option>
-              ))}
-            </select>
-            <select
-              className="select text-sm"
+              options={[
+                { value: "all", label: "All folders" },
+                ...folders.map((folder) => ({ value: folder.id, label: `${folder.name} (${folder.fileCount})` })),
+              ]}
+              onChange={(value) => {
+                setView("files");
+                setFolderId(value);
+              }}
+            />
+            <GlassSelect
               value={projectFilter}
-              onChange={(event) => setProjectFilter(event.target.value)}
               aria-label="Filter by project"
-            >
-              <option value="all">All projects</option>
-              {(data?.projects ?? []).map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.title.slice(0, 40)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "all", label: "All projects" },
+                ...(data?.projects ?? []).map((project) => ({ value: project.id, label: project.title.slice(0, 40) })),
+              ]}
+              onChange={(value) => setProjectFilter(value)}
+            />
           </div>
         </aside>
 
@@ -1359,30 +1352,18 @@ export function FileManager() {
                   aria-label="Search files by name"
                 />
               </div>
-              <select
-                className="select w-auto text-sm"
+              <GlassSelect
                 value={typeFilter}
-                onChange={(event) => setTypeFilter(event.target.value)}
                 aria-label="Filter by file type"
-              >
-                {TYPE_FILTERS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="select w-auto text-sm"
+                options={TYPE_FILTERS.map((option) => ({ value: option.value, label: option.label }))}
+                onChange={(value) => setTypeFilter(value)}
+              />
+              <GlassSelect
                 value={sortKey}
-                onChange={(event) => setSortKey(event.target.value as SortKey)}
                 aria-label="Sort files by"
-              >
-                {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-                  <option key={key} value={key}>
-                    Sort: {SORT_LABELS[key]}
-                  </option>
-                ))}
-              </select>
+                options={(Object.keys(SORT_LABELS) as SortKey[]).map((key) => ({ value: key, label: `Sort: ${SORT_LABELS[key]}` }))}
+                onChange={(value) => setSortKey(value as SortKey)}
+              />
               <button
                 type="button"
                 className="btn btn-secondary btn-icon"
@@ -1913,14 +1894,15 @@ export function FileManager() {
           <label className="label mt-4" htmlFor="move-folder">
             Folder
           </label>
-          <select id="move-folder" className="select" value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)}>
-            <option value="">No folder (All files)</option>
-            {folders.map((folder) => (
-              <option key={folder.id} value={folder.id}>
-                {folder.name}
-              </option>
-            ))}
-          </select>
+          <GlassSelect
+            id="move-folder"
+            value={moveTarget}
+            options={[
+              { value: "", label: "No folder (All files)" },
+              ...folders.map((folder) => ({ value: folder.id, label: folder.name })),
+            ]}
+            onChange={(value) => setMoveTarget(value)}
+          />
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setModal(null)}>
               Cancel

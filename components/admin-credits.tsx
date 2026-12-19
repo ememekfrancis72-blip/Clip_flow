@@ -650,14 +650,14 @@ export function AdminCreditsPanel({ initial }: { initial: Overview }) {
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="block">
                 <span className="label">User</span>
-                <select className="input" value={adjust.userId} onChange={(e) => setAdjust({ ...adjust, userId: e.target.value })}>
-                  <option value="">Choose a user…</option>
-                  {walletUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.email || u.name || u.id}
-                    </option>
-                  ))}
-                </select>
+                <GlassSelect
+                  value={adjust.userId}
+                  options={[
+                    { value: "", label: "Choose a user…" },
+                    ...walletUsers.map((u) => ({ value: u.id, label: u.email || u.name || u.id })),
+                  ]}
+                  onChange={(value) => setAdjust({ ...adjust, userId: value })}
+                />
               </label>
               <label className="block">
                 <span className="label">Credit source</span>

@@ -174,19 +174,16 @@ export function SettingsForm({
           </div>
           <div>
             <label className="label" htmlFor="caption">Default caption preset</label>
-            <select
+            <GlassSelect
               id="caption"
-              className="select"
               value={form.defaultCaption}
-              onChange={(e) => update("defaultCaption", e.target.value)}
-            >
-              {["clean", "bold", "minimal", "podcast", "highlight", "social"].map((preset) => (
-                <option key={preset} value={preset}>
-                  {preset.charAt(0).toUpperCase() + preset.slice(1)}
-                  {user.plan !== "pro" && ["podcast", "highlight", "social"].includes(preset) ? " (Pro)" : ""}
-                </option>
-              ))}
-            </select>
+              options={["clean", "bold", "minimal", "podcast", "highlight", "social"].map((preset) => ({
+                value: preset,
+                label: `${preset.charAt(0).toUpperCase() + preset.slice(1)}${user.plan !== "pro" && ["podcast", "highlight", "social"].includes(preset) ? " (Pro)" : ""}`,
+                disabled: user.plan !== "pro" && ["podcast", "highlight", "social"].includes(preset),
+              }))}
+              onChange={(value) => update("defaultCaption", value)}
+            />
           </div>
           <div>
             <label className="label" htmlFor="resolution">Export preference</label>
