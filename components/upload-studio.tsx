@@ -670,6 +670,8 @@ export function UploadStudio({ providers, plan, maxUploadMb, credits, initialUrl
             options={RECIPES.map((r) => ({
               value: r.id,
               label: r.available ? r.name : `${r.name} (coming soon)`,
+              description: r.description,
+              icon: r.icon,
               disabled: !r.available,
             }))}
             onChange={(value) => applyRecipe(value)}

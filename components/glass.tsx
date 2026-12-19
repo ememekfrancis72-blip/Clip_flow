@@ -7,6 +7,8 @@ import { cx } from "./ui";
 export type GlassSelectOption = {
   value: string;
   label: string;
+  description?: string;
+  icon?: ReactNode;
   disabled?: boolean;
 };
 
@@ -173,11 +175,28 @@ export function GlassSelect({
                 aria-selected={isSelected}
                 aria-disabled={option.disabled}
                 tabIndex={index === highlighted ? 0 : -1}
-                className={cx("glass-option")}
+                className={cx("glass-option", "items-start")}
                 onClick={() => selectOption(option)}
                 onMouseEnter={() => setHighlighted(index)}
               >
-                {option.label}
+                <span
+                  aria-hidden
+                  className={cx(
+                    "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                    isSelected
+                      ? "border-violet-soft bg-violet-soft/30"
+                      : "border-white/25 bg-white/5"
+                  )}
+                >
+                  {isSelected && <span className="h-2 w-2 rounded-full bg-violet-soft" />}
+                </span>
+                {option.icon && <span className="shrink-0 text-base leading-none" aria-hidden>{option.icon}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{option.label}</span>
+                  {option.description && (
+                    <span className="block text-xs text-muted leading-snug">{option.description}</span>
+                  )}
+                </span>
               </button>
             );
           })}

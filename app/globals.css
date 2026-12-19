@@ -703,7 +703,7 @@
   z-index: 60;
   min-width: 100%;
   max-width: calc(100vw - 1.5rem);
-  max-height: min(18rem, calc(100dvh - 2rem));
+  max-height: min(26rem, calc(100dvh - 2rem));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.35rem;
@@ -765,7 +765,7 @@
   }
   .glass-select-popup,
   .glass-menu {
-    max-height: min(18rem, calc(100dvh - 2rem));
+    max-height: min(26rem, calc(100dvh - 2rem));
   }
 }
 
