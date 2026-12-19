@@ -22,9 +22,8 @@ import {
   renderClip,
   type AudioAnalysis,
   type MediaInfo,
-  type CropKeyframe,
 } from "./ffmpeg";
-import { latestReframeAnalysis } from "./reframe";
+import { cropPathForRender } from "./reframe";
 import { buildAss, getPreset, type AssOptions } from "./subtitles";
 import { detectMoments, lengthRange, transcriptTextForRange, type DetectionResult } from "./moments";
 import { runAiAnalysis, saveAnalysis, filterSegmentsToRange, type AiSettings } from "./ai-agent";
@@ -194,6 +193,8 @@ export function effectiveSettings(project: ProjectRow, clip: ClipRow): ClipSetti
     reframeSensitivity: stored.reframeSensitivity,
     reframeCamera: stored.reframeCamera,
     reframeZoom: stored.reframeZoom,
+    reframeLock: stored.reframeLock,
+    reframeKeyframes: stored.reframeKeyframes,
     reframeAnalysisId: stored.reframeAnalysisId,
     volume: stored.volume ?? user.volume ?? 1,
     normalizeAudio: stored.normalizeAudio ?? user.normalizeAudio,
@@ -250,21 +251,9 @@ export async function renderClipRow(
   const quality = settings.resolution === 720 ? 720 : 1080;
   const output = outputSize(aspect, quality);
 
-  const reframeMode = (settings as { reframeMode?: string }).reframeMode ?? "manual";
-  let cropPath: CropKeyframe[] | undefined;
-  if (reframeMode && reframeMode !== "manual" && reframeMode !== "center") {
-    const analysis = latestReframeAnalysis(clip.id);
-    if (analysis && analysis.keyframes.length >= 2) {
-      const renderDur = end - start;
-      const shifted: CropKeyframe[] = [];
-      for (const kf of analysis.keyframes) {
-        const t = kf.time - trimStart;
-        if (t < -1e-6 || t > renderDur + 1e-6) continue;
-        shifted.push({ ...kf, time: Math.max(0, t) });
-      }
-      if (shifted.length >= 2) cropPath = shifted;
-    }
-  }
+  // Recompose from cached raw tracking with the current settings, so the
+  // inline render uses the same crop path as the preview.
+  const cropPath = cropPathForRender(clip, settings);
 
   const words = opts.words ?? (transcript ? wordsForPayload(transcript) : []);
   const captionOpts: AssOptions = {

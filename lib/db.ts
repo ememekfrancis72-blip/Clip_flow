@@ -363,6 +363,21 @@ function init(): DatabaseSync {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_reframe_clip ON reframe_analyses(clip_id, created_at DESC);
+
+    -- Cached raw detections/tracks per clip. Reused when only the crop settings
+    -- (mode, aspect, zoom, smoothing, manual keyframes) change.
+    CREATE TABLE IF NOT EXISTS reframe_tracks (
+      clip_id TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL,
+      source_start REAL NOT NULL,
+      source_end REAL NOT NULL,
+      source_size INTEGER NOT NULL DEFAULT 0,
+      source_mtime REAL NOT NULL DEFAULT 0,
+      raw_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_jobs_user ON processing_jobs(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_clips_user_status ON clips(user_id, status, created_at DESC);
 

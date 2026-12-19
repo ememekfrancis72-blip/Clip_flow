@@ -539,3 +539,9 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Larger tap targets on touch devices for the studio editor. */
+@media (pointer: coarse) {
+  .btn, .btn-sm, .btn-icon, .chip, .studio-tool-btn, .studio-tab-btn { min-height: 44px; }
+  .btn-icon { min-width: 44px; }
+}

@@ -88,6 +88,8 @@ export function frameFromClip(opts: {
     reframeSensitivity: pick("reframeSensitivity", "balanced") as ClipFrame["reframeSensitivity"],
     reframeCamera: pick("reframeCamera", "smooth") as ClipFrame["reframeCamera"],
     reframeZoom: Number(pick("reframeZoom", 1)),
+    reframeLock: Boolean(pick("reframeLock", false)),
+    reframeKeyframes: (Array.isArray(pick("reframeKeyframes", [])) ? pick("reframeKeyframes", []) : []) as ClipFrame["reframeKeyframes"],
     volume: Number(pick("volume", 1)),
     normalizeAudio: Boolean(pick("normalizeAudio", true)),
     audioTracks: (Array.isArray(pick("audioTracks", [])) ? pick("audioTracks", []) : []) as ClipFrame["audioTracks"],

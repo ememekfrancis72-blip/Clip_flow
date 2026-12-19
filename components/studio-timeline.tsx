@@ -13,10 +13,9 @@ export type ClipBarProps = {
   locked?: boolean;
   /** Seconds per pixel, so the parent computes positions and handles in one place. */
   secondsPerPx: number;
-  onSelect: (event: React.MouseEvent<HTMLButtonElement>) => void;
-  onDragStart: (event: React.MouseEvent<HTMLButtonElement>, offsetPx: number) => void;
-  onTrimStart: (event: React.MouseEvent<HTMLElement>) => void;
-  onTrimEnd: (event: React.MouseEvent<HTMLElement>) => void;
+  onSelect: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  onTrimStart: (event: React.PointerEvent<HTMLElement>) => void;
+  onTrimEnd: (event: React.PointerEvent<HTMLElement>) => void;
   onSplit: (event: React.MouseEvent<HTMLButtonElement>) => void;
 };
 
@@ -28,7 +27,6 @@ export function ClipBar({
   locked = false,
   secondsPerPx,
   onSelect,
-  onDragStart,
   onTrimStart,
   onTrimEnd,
   onSplit,
@@ -48,14 +46,12 @@ export function ClipBar({
           "group relative h-full min-w-0 flex-1 cursor-pointer select-none overflow-hidden rounded-md text-left transition",
           selected ? "ring-2 ring-violet-400" : "hover:brightness-110",
         )}
-        onMouseDown={(event) => {
+        onPointerDown={(event) => {
           if (locked) return;
           onSelect(event);
-          // Dragging the body moves the clip. The handles stop propagation.
-          if (event.target === event.currentTarget) onDragStart(event, event.clientX - left);
         }}
         onDoubleClick={onSplit}
-        onMouseDownCapture={(event) => event.stopPropagation()}
+        onPointerDownCapture={(event) => event.stopPropagation()}
       >
         <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "repeating-linear-gradient(90deg, #fff 0 1px, transparent 1px 12px)" }} />
         <span className="relative z-10 block truncate px-2 text-[0.66rem] font-semibold text-white drop-shadow">
@@ -69,7 +65,7 @@ export function ClipBar({
         aria-orientation="vertical"
         aria-label="Trim start"
         className="absolute inset-y-0 left-0 w-2.5 cursor-ew-resize rounded-l-md bg-violet-300/40 hover:bg-violet-300/80"
-        onMouseDown={(event) => {
+        onPointerDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
           onTrimStart(event);
@@ -81,7 +77,7 @@ export function ClipBar({
         aria-orientation="vertical"
         aria-label="Trim end"
         className="absolute inset-y-0 right-0 w-2.5 cursor-ew-resize rounded-r-md bg-violet-300/40 hover:bg-violet-300/80"
-        onMouseDown={(event) => {
+        onPointerDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
           onTrimEnd(event);

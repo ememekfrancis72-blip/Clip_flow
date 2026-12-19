@@ -139,11 +139,30 @@ export async function PATCH(req: Request, { params }: Params) {
     next.reframeSensitivity = body.reframeSensitivity;
   }
   if (typeof body.reframeCamera === "string") {
-    if (!["smooth", "normal", "responsive"].includes(body.reframeCamera))
+    if (!["smooth", "dynamic", "fast", "cinematic", "normal", "responsive"].includes(body.reframeCamera))
       return fail("Invalid reframe camera.");
     next.reframeCamera = body.reframeCamera;
   }
-  if (body.reframeZoom !== undefined) next.reframeZoom = num(body.reframeZoom, 0.5, 2);
+  if (body.reframeZoom !== undefined) next.reframeZoom = num(body.reframeZoom, 1, 2);
+  if (body.reframeLock !== undefined) next.reframeLock = Boolean(body.reframeLock);
+  if (body.reframeKeyframes !== undefined) {
+    if (!Array.isArray(body.reframeKeyframes)) return fail("Invalid manual keyframes.");
+    const keys = (body.reframeKeyframes as unknown[])
+      .filter((k) => k && typeof k === "object")
+      .map((k) => k as Record<string, unknown>)
+      .filter(
+        (k) =>
+          Number.isFinite(Number(k.time)) && Number.isFinite(Number(k.x)) && Number.isFinite(Number(k.y)),
+      )
+      .slice(0, 60)
+      .map((k) => ({
+        time: Math.max(0, Number(k.time)),
+        x: Math.min(1, Math.max(0, Number(k.x))),
+        y: Math.min(1, Math.max(0, Number(k.y))),
+      }))
+      .sort((a, b) => a.time - b.time);
+    next.reframeKeyframes = keys;
+  }
   if (body.volume !== undefined) next.volume = num(body.volume, 0, 2);
   if (body.normalizeAudio !== undefined) next.normalizeAudio = Boolean(body.normalizeAudio);
   if (Array.isArray(body.audioTracks)) {

@@ -26,8 +26,14 @@ Checks:
 
 ```bash
 npm run typecheck
-npm run eval:moments   # scores heuristic moment detection against labelled fixtures
+npm run test:studio     # studio frame/serialization tests
+npm run test:reframe    # Smart Reframe composer + real-engine tests
+npm run eval:moments    # scores heuristic moment detection against labelled fixtures
 ```
+
+`npm run test:reframe` runs 99 composer checks on synthetic detections, then the real Python tracker
+and composer on sample videos if `REFRAME_TEST_VIDEOS` (default `/tmp/cf_samples`) contains the Intel
+IoT sample clips. Without those clips the real-engine part prints SKIP and exits 0.
 
 Requirements: Node 20.11+ (developed on Node 24), ~700 MB disk for dependencies + binaries.
 No system FFmpeg or root access needed — the static binaries come from npm, and the caption fonts
@@ -61,12 +67,37 @@ real FFmpeg rendering and real downloads. The UI always shows which mode is acti
 | Billing | Plans/credits, usage ledger, Paystack checkout + signature-verified webhook (disabled without keys) |
 | Security | Signed expiring media URLs, ownership checks, rate limits, same-origin checks, server-only secrets |
 
-Smart face tracking and auto-reframing are implemented in the Python worker
-(`scripts/face_track.py`, see `requirements-face.txt`); without the model/venv the editor falls back
-to a centre crop with a clear status. Deliberately **not** implemented (and labelled in-app): speaker
-diarization, b-roll insertion, noise reduction, email delivery, Dropbox/OneDrive/Box/Frame.io import, self-serve
-billing portal, automatic YouTube/Kick media retrieval (YouTube needs a `VOIDDL_KEY`, Kick has no API) and Twitch VOD download (no authorised API
-exists for those).
+Smart Reframe 2.0 (`scripts/face_track.py` + `lib/reframe-compose.ts`) runs real face and person
+detection on the server with ONNX Runtime, NumPy and Pillow (no OpenCV). YuNet finds faces and
+landmarks; the MediaPipe person model adds body boxes, with a labelled upper-body estimate when it
+has no match. The Python step only extracts detections, identities and mouth-motion evidence. A
+pure TypeScript composer builds the crop path for Auto face tracking, Active speaker, Multi-person,
+Centre crop and Manual position, and the editor preview, saved project and FFmpeg export all use the
+same path. Raw detections are cached per clip (`reframe_tracks`), so mode, aspect, zoom, smoothing
+and manual keyframe changes recompose without running Python again.
+
+Setup for a local server (the Docker image does this automatically):
+
+```bash
+bash scripts/setup-face-tracking.sh   # creates .venv and installs requirements-face.txt
+.venv/bin/python scripts/face_track.py --check
+```
+
+`requirements-face.txt` installs `onnxruntime`, `numpy` and `Pillow`. Model files live in `models/`:
+`face_detection_yunet.onnx` and the Apache-2.0 MediaPipe person model
+`person_detection_mediapipe_2023mar.onnx` (licence file beside it). `FACE_TRACK_PYTHON`,
+`FACE_MODEL_PATH` and `PERSON_MODEL_PATH` override the defaults. When Python, a package or a model
+is missing, the API and editor show the real reason instead of the old generic "OpenCV model
+missing" error.
+
+Limits, stated in the app: Active Speaker uses mouth-motion evidence and transcript word timing.
+It is **not** audio diarization and can pick the wrong person when mouths are unclear. A clip without
+confident evidence stays on the primary person (or safe framing) with a fallback status. FFmpeg's
+crop filter cannot change crop size per frame, so zoom is constant per clip and x/y move along the
+keyframes. Deliberately **not** implemented (and labelled in-app): audio speaker diarization, b-roll
+insertion, noise reduction, email delivery, Dropbox/OneDrive/Box/Frame.io import, self-serve billing
+portal, automatic YouTube/Kick media retrieval (YouTube needs a `VOIDDL_KEY`, Kick has no API) and
+Twitch VOD download (no authorised API exists for those).
 
 ## Import from link
 

@@ -6,7 +6,7 @@ import { config, signingSecret } from "../config";
 import { getDb, now, uid } from "../db";
 import { settleClipHoldTx } from "../credits";
 import { effectiveSettings } from "../pipeline";
-import { latestReframeAnalysis } from "../reframe";
+import { cropPathForRender } from "../reframe";
 import { keys, ensureParent, resolveKey, signUrl } from "../storage";
 import { outputSize, type CropKeyframe } from "../ffmpeg";
 import type { AssOptions } from "../subtitles";
@@ -208,21 +208,9 @@ function buildRenderClipAttempt(job: JobRow): ModalJobBuild {
   const quality = settings.resolution === 720 ? 720 : 1080;
   const size = outputSize(aspect, quality);
 
-  const reframeMode = settings.reframeMode ?? "manual";
-  let cropPath: CropKeyframe[] | undefined;
-  if (reframeMode !== "manual" && reframeMode !== "center") {
-    const analysis = latestReframeAnalysis(clip.id);
-    if (analysis && analysis.keyframes.length >= 2) {
-      const renderDur = end - start;
-      const shifted: CropKeyframe[] = [];
-      for (const kf of analysis.keyframes) {
-        const t = kf.time - trimStart;
-        if (t < -1e-6 || t > renderDur + 1e-6) continue;
-        shifted.push({ ...kf, time: Math.max(0, t) });
-      }
-      if (shifted.length >= 2) cropPath = shifted;
-    }
-  }
+  // Recompose from cached raw tracking with the current settings, so the
+  // remote render uses the same crop path as the preview.
+  const cropPath: CropKeyframe[] | undefined = cropPathForRender(clip, settings);
 
   let transcript = null;
   const transcriptRow = db

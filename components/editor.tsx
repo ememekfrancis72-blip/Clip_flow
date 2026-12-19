@@ -21,8 +21,87 @@ import {
 import { Badge, ProgressBar, Spinner, cx } from "./ui";
 import { CreditConfirm, CreditEstimator } from "./credit-estimator";
 import { VoiceoverStudio } from "./voiceover-studio";
+import { ReframeLivePreview } from "./reframe-live-preview";
 import { formatClock, formatDuration } from "@/lib/format";
+import { cropAtTime, type CropKeyframe } from "@/lib/reframe-compose";
 import { useToast } from "./toast";
+
+type ReframeAnalysisState = {
+  previewUrl?: string | null;
+  trackingMode?: string;
+  trackingConfidence?: number;
+  fallback?: boolean;
+  fallbackReason?: string | null;
+  numFaces?: number;
+  numTracks?: number;
+  keyframes?: CropKeyframe[];
+  diagnostics?: {
+    effectiveMode?: string;
+    subjectSwitches?: number;
+    speakerSwitches?: number;
+    speakerConfidence?: number;
+    speechTimingAvailable?: boolean;
+    zoomCapped?: boolean;
+    trackedSamples?: number;
+    sampleCount?: number;
+    fallbackSegments?: unknown[];
+  } | null;
+};
+
+function describeReframe(a: ReframeAnalysisState, cost?: number): string {
+  const extra = cost ? ` ${cost} credits used.` : "";
+  if (a.fallbackReason === "selected_subject_not_found") {
+    return `The selected subject was not found in this clip. Using automatic framing.${extra}`;
+  }
+  if (a.fallbackReason === "speaker_uncertain_fallback") {
+    return `Speaker identity was uncertain, so the crop stays on the primary person. This uses mouth-motion evidence only, not audio diarization.${extra}`;
+  }
+  if (a.fallback) {
+    return `Tracking confidence was low (${a.fallbackReason ?? "no reliable subject"}). Using safe framing.${extra}`;
+  }
+  const modeLabel =
+    a.trackingMode === "active_speaker_visual_only"
+      ? "Active speaker"
+      : a.trackingMode === "multi_person"
+        ? "Multi-person"
+        : a.trackingMode === "center_crop"
+          ? "Centre crop"
+          : "Auto face tracking";
+  const parts = [
+    `${modeLabel}: ${a.numTracks ?? 0} tracked person(s), confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`,
+  ];
+  if (a.trackingMode === "active_speaker_visual_only") {
+    parts.push(
+      a.diagnostics?.speechTimingAvailable
+        ? "Speaker is chosen from mouth motion, transcript timing and tracked identity. This is visual evidence, not audio diarization."
+        : "Speaker is chosen from mouth motion and tracked identity. No word timing or audio diarization is available.",
+    );
+  }
+  if (a.trackingMode === "multi_person" && a.diagnostics?.subjectSwitches) {
+    parts.push(`${a.diagnostics.subjectSwitches} subject switch(es).`);
+  }
+  if (a.diagnostics?.speakerSwitches) parts.push(`${a.diagnostics.speakerSwitches} speaker switch(es).`);
+  if (a.diagnostics?.zoomCapped) parts.push("Zoom was capped to keep the subject in frame.");
+  return parts.join(" ") + extra;
+}
+
+function reframeSettingsPayload(s: Settings, preview = true) {
+  return {
+    aspectRatio: s.aspectRatio,
+    sensitivity: s.reframeSensitivity,
+    camera: s.reframeCamera,
+    trackingMode: s.reframeMode,
+    subject: s.reframeSubject,
+    zoom: s.reframeZoom,
+    lock: s.reframeLock,
+    cropX: s.cropX,
+    cropY: s.cropY,
+    manualKeyframes: s.reframeKeyframes,
+    trimStart: s.trimStart,
+    trimEnd: s.trimEnd,
+    preview,
+  };
+}
 
 type Settings = {
   trimStart: number;
@@ -43,6 +122,8 @@ type Settings = {
   reframeSensitivity: string;
   reframeCamera: string;
   reframeZoom: number;
+  reframeLock: boolean;
+  reframeKeyframes: Array<{ time: number; x: number; y: number }>;
   volume: number;
   normalizeAudio: boolean;
   audioTracks: Array<{
@@ -127,8 +208,12 @@ export function ClipEditor({
   const [job, setJob] = useState<{ status: string; progress: number; stage: string; error: string | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [reframePreviewUrl, setReframePreviewUrl] = useState<string | null>(null);
+  const [reframeAnalysis, setReframeAnalysis] = useState<ReframeAnalysisState | null>(null);
+  const [rawAvailable, setRawAvailable] = useState(false);
+  const [reframeComposing, setReframeComposing] = useState(false);
   const [reframeStatus, setReframeStatus] = useState<string | null>(null);
   const [reframeLoading, setReframeLoading] = useState(false);
+  const lastComposedKey = useRef<string | null>(null);
   const [reframeCost, setReframeCost] = useState<number | null>(null);
   const [reframeAvailable, setReframeAvailable] = useState(0);
   const [reframeConfirmOpen, setReframeConfirmOpen] = useState(false);
@@ -166,7 +251,9 @@ export function ClipEditor({
         reframeSubject: String(incoming.settings.reframeSubject ?? "auto"),
         reframeSensitivity: String(incoming.settings.reframeSensitivity ?? "balanced"),
         reframeCamera: String(incoming.settings.reframeCamera ?? "smooth"),
-        reframeZoom: Number(incoming.settings.reframeZoom ?? 1),
+        reframeZoom: Math.max(1, Number(incoming.settings.reframeZoom ?? 1)),
+        reframeLock: Boolean(incoming.settings.reframeLock ?? false),
+        reframeKeyframes: Array.isArray(incoming.settings.reframeKeyframes) ? incoming.settings.reframeKeyframes : [],
         volume: Number(incoming.settings.volume ?? 1),
         normalizeAudio: Boolean(incoming.settings.normalizeAudio ?? true),
         audioTracks: Array.isArray(incoming.settings.audioTracks) ? incoming.settings.audioTracks : [],
@@ -186,24 +273,96 @@ export function ClipEditor({
     try {
       const res = await fetch(`/api/clips/${clipId}/reframe`, { cache: "no-store" });
       const data = (await res.json().catch(() => ({}))) as {
-        cost?: number;
-        analysis?: { previewUrl?: string | null; trackingConfidence?: number; fallback?: boolean; fallbackReason?: string | null; numFaces?: number; numTracks?: number };
+        available?: boolean;
+        reason?: string | null;
+        rawAvailable?: boolean;
+        analysis?: ReframeAnalysisState | null;
       };
-      if (data.analysis) {
+      setRawAvailable(Boolean(data.rawAvailable));
+      if (data.available === false && data.reason) {
+        setReframeStatus(`Smart Reframe engine is not available: ${data.reason}`);
+      } else if (data.analysis) {
+        setReframeAnalysis(data.analysis);
         setReframePreviewUrl(data.analysis.previewUrl ?? null);
-        const a = data.analysis;
-        setReframeStatus(
-          `${a.fallback ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.` : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`}` +
-            (data.cost ? ` ${data.cost} credits used.` : ""),
-        );
+        setReframeStatus(describeReframe(data.analysis));
       } else {
+        setReframeAnalysis(null);
         setReframePreviewUrl(null);
-        setReframeStatus(null);
+        if (data.available !== false) setReframeStatus(null);
       }
     } catch {
       /* ignore */
     }
   }, [clipId]);
+
+  const trackedMode = Boolean(
+    settings && ["auto", "speaker", "multi"].includes(settings.reframeMode),
+  );
+  const composeKey = settings
+    ? JSON.stringify({
+        mode: settings.reframeMode,
+        aspect: settings.aspectRatio,
+        zoom: settings.reframeZoom,
+        camera: settings.reframeCamera,
+        sensitivity: settings.reframeSensitivity,
+        subject: settings.reframeSubject,
+        lock: settings.reframeLock,
+        cropX: settings.cropX,
+        cropY: settings.cropY,
+        keys: settings.reframeKeyframes,
+        trimStart: settings.trimStart,
+        trimEnd: settings.trimEnd,
+      })
+    : "";
+
+  // Recompute the crop path from cached detections when framing controls change.
+  // No Python runs and no credits are charged here.
+  useEffect(() => {
+    if (!settings || !rawAvailable || !trackedMode) return;
+    if (lastComposedKey.current === composeKey) return;
+    let cancelled = false;
+    setReframeComposing(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/clips/${clipId}/reframe`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            composeOnly: true,
+            ...reframeSettingsPayload(settings, false),
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          needsTracking?: boolean;
+          analysis?: ReframeAnalysisState;
+        };
+        if (cancelled) return;
+        if (res.status === 409 && data.needsTracking) {
+          setRawAvailable(false);
+          setReframeStatus("No cached tracking for this clip yet. Run Analyse faces to start tracking.");
+          return;
+        }
+        if (!res.ok || !data.analysis) {
+          setReframeStatus(data.error || "Could not update the crop path.");
+          return;
+        }
+        lastComposedKey.current = composeKey;
+        setRawAvailable(true);
+        setReframeAnalysis(data.analysis);
+        setReframePreviewUrl(data.analysis.previewUrl ?? null);
+        setReframeStatus(describeReframe(data.analysis));
+      } catch {
+        if (!cancelled) setReframeStatus("Could not update the crop path.");
+      } finally {
+        if (!cancelled) setReframeComposing(false);
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [clipId, composeKey, rawAvailable, settings, trackedMode]);
 
   useEffect(() => {
     // Initial fetch: state updates happen after the awaited request resolves,
@@ -225,12 +384,25 @@ export function ClipEditor({
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !settings) return;
+    // Tracked modes draw the exact crop in the canvas preview, so the manual
+    // CSS transform must not move the hidden source video.
+    if (["auto", "speaker", "multi"].includes(settings.reframeMode)) {
+      v.style.transform = "none";
+      return;
+    }
     const x = settings.cropX ?? 0;
     const y = settings.cropY ?? 0;
     const z = settings.reframeZoom ?? 1;
     v.style.transform = `translate(${x * 10}%, ${y * 10}%) scale(${z})`;
     v.style.transformOrigin = "center center";
-  }, [settings?.cropX, settings?.cropY, settings?.reframeZoom]);
+  }, [settings?.cropX, settings?.cropY, settings?.reframeZoom, settings?.reframeMode]);
+
+  const attachVideo = useCallback((v: HTMLVideoElement | null) => {
+    videoRef.current = v;
+  }, []);
+  const handlePreviewTime = useCallback((t: number) => {
+    setPreviewTime(t);
+  }, []);
 
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -328,33 +500,56 @@ export function ClipEditor({
       const res = await fetch(`/api/clips/${clipId}/reframe`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-        body: JSON.stringify({
-          aspectRatio: settings.aspectRatio,
-          sensitivity: settings.reframeSensitivity,
-          camera: settings.reframeCamera,
-          trackingMode: settings.reframeMode,
-        }),
+        body: JSON.stringify(reframeSettingsPayload(settings, true)),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
         cost?: number;
-        analysis?: { previewUrl?: string | null; trackingConfidence?: number; fallback?: boolean; fallbackReason?: string | null; numFaces?: number; numTracks?: number };
+        reusedTracking?: boolean;
+        analysis?: ReframeAnalysisState;
       };
       if (!res.ok) throw new Error(data.error || "Face tracking failed.");
       if (data.analysis) {
+        lastComposedKey.current = composeKey;
+        setRawAvailable(true);
+        setReframeAnalysis(data.analysis);
         setReframePreviewUrl(data.analysis.previewUrl ?? null);
-        const a = data.analysis;
-        setReframeStatus(
-          `${a.fallback ? `Face tracking unavailable: ${a.fallbackReason ?? "no face"}. Using centre crop.` : `Tracked ${a.numFaces ?? 0} face(s) across ${a.numTracks ?? 0} person(s). Confidence ${Math.round((a.trackingConfidence ?? 0) * 100)}%.`}` +
-            (data.cost ? ` ${data.cost} credits used.` : ""),
-        );
+        setReframeStatus(describeReframe(data.analysis, data.cost));
       }
-      // persist reframe mode/settings via save? settings already has reframeMode; analysis stored server-side.
+      // Settings are saved with Save & render; the analysis is stored server-side.
     } catch (err) {
       setReframeStatus(err instanceof Error ? err.message : "Face tracking failed.");
     } finally {
       setReframeLoading(false);
     }
+  }
+
+  function addKeyframeAtPlayhead() {
+    if (!settings || !clip) return;
+    const clipTime = Math.max(0, Math.min(clip.duration, previewTime - clip.startTime));
+    const kfs = reframeAnalysis?.keyframes ?? [];
+    const current = kfs.length ? cropAtTime(kfs, clipTime) : null;
+    const x = current ? current.x : Math.min(1, Math.max(0, 0.5 + (settings.cropX || 0) * 0.25));
+    const y = current ? current.y : Math.min(1, Math.max(0, 0.5 + (settings.cropY || 0) * 0.25));
+    const kept = (settings.reframeKeyframes ?? []).filter((k) => Math.abs(k.time - clipTime) > 0.12);
+    const next = [...kept, { time: Math.round(clipTime * 100) / 100, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 }]
+      .sort((a, b) => a.time - b.time)
+      .slice(0, 60);
+    update("reframeKeyframes", next);
+  }
+
+  function updateKeyframe(index: number, patch: Partial<{ x: number; y: number }>) {
+    if (!settings) return;
+    const next = (settings.reframeKeyframes ?? []).map((k, i) => (i === index ? { ...k, ...patch } : k));
+    update("reframeKeyframes", next);
+  }
+
+  function removeKeyframe(index: number) {
+    if (!settings) return;
+    update(
+      "reframeKeyframes",
+      (settings.reframeKeyframes ?? []).filter((_, i) => i !== index),
+    );
   }
 
   if (error) {
@@ -381,6 +576,10 @@ export function ClipEditor({
 
   const sourceDuration = clip.duration;
   const effectiveDuration = Math.max(0, sourceDuration - settings.trimStart - settings.trimEnd);
+  const liveKeyframes = reframeAnalysis?.keyframes ?? [];
+  const showLivePreview = trackedMode && liveKeyframes.length >= 2 && Boolean(clip.sourceVideoUrl);
+  const cameraValue =
+    settings.reframeCamera === "normal" ? "dynamic" : settings.reframeCamera === "responsive" ? "fast" : settings.reframeCamera;
 
   const tabs: Array<{ id: Tab; label: string; icon: typeof Type }> = [
     { id: "captions", label: "Captions", icon: Captions },
@@ -467,7 +666,19 @@ export function ClipEditor({
               className="relative mx-auto overflow-hidden rounded-xl bg-black"
               style={{ aspectRatio: ASPECTS.find((a) => a.id === settings.aspectRatio)?.ratio ?? "9 / 16", maxHeight: 480 }}
             >
-              {clip.videoUrl || clip.sourceVideoUrl ? (
+              {showLivePreview && clip.sourceVideoUrl ? (
+                <ReframeLivePreview
+                  src={clip.sourceVideoUrl}
+                  clipStart={clip.startTime}
+                  clipEnd={clip.endTime}
+                  trimStart={settings.trimStart}
+                  trimEnd={settings.trimEnd}
+                  aspectRatio={settings.aspectRatio}
+                  keyframes={liveKeyframes}
+                  onVideo={attachVideo}
+                  onTime={handlePreviewTime}
+                />
+              ) : clip.videoUrl || clip.sourceVideoUrl ? (
                 <video
                   ref={videoRef}
                   key={version}
@@ -532,16 +743,23 @@ export function ClipEditor({
                       const chunks: string[] = [];
                       for (let i = 0; i < words.length; i += chunkSize) chunks.push(words.slice(i, i + chunkSize).join(" "));
                       const dur = Math.max(1, clip.duration || 1);
-                      const idx = Math.min(chunks.length - 1, Math.floor((previewTime / dur) * chunks.length));
+                      const elapsed = Math.max(0, Math.min(dur, previewTime - (clip.sourceVideoUrl ? clip.startTime : 0)));
+                      const idx = Math.min(chunks.length - 1, Math.floor((elapsed / dur) * chunks.length));
                       return chunks[idx];
                     })()}
                   </div>
                 </div>
               )}
             </div>
-            <div className="mt-3 flex items-center justify-between text-[0.68rem] text-muted">
-              <span>Captions are baked into the rendered video</span>
-              <span className="inline-flex items-center gap-1"><Sparkles size={11} /> FFmpeg bakes the final captions</span>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[0.68rem] text-muted">
+              <span>
+                {showLivePreview
+                  ? reframeComposing
+                    ? "Updating crop path from cached tracking…"
+                    : "Preview shows the tracked crop path. Captions are baked on render."
+                  : "Captions are baked into the rendered video"}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1"><Sparkles size={11} /> FFmpeg bakes the final captions</span>
             </div>
             <div className="mt-2 flex items-center justify-between rounded-lg border border-line/70 bg-panel-2/50 px-3 py-2 text-xs">
               <span className="text-muted">Output length</span>
@@ -743,7 +961,7 @@ export function ClipEditor({
                     Advanced framing &amp; smart reframe
                   </summary>
                   <div className="space-y-5 px-3 pb-3">
-                  <Field label="Horizontal framing" hint={`${Math.round(settings.cropX * 100)}%`}>
+                  <Field label="Focal point: horizontal" hint={`${Math.round(settings.cropX * 100)}%`}>
                   <input
                     type="range"
                     min={-1}
@@ -754,7 +972,7 @@ export function ClipEditor({
                     className="w-full accent-violet-500"
                   />
                 </Field>
-                <Field label="Vertical framing" hint={`${Math.round(settings.cropY * 100)}%`}>
+                <Field label="Focal point: vertical" hint={`${Math.round(settings.cropY * 100)}%`}>
                   <input
                     type="range"
                     min={-1}
@@ -767,8 +985,8 @@ export function ClipEditor({
                 </Field>
                 <div className="rounded-xl border border-line/70 bg-panel-2/40 p-3 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-mist">Smart reframe</span>
-                    <span className="text-[0.65rem] text-muted">Cloud face tracking</span>
+                    <span className="text-xs font-semibold text-mist">Smart reframe 2.0</span>
+                    <span className="text-[0.65rem] text-muted">Server-side face + person tracking</span>
                   </div>
                   <Field label="Reframing mode">
                     <div className="relative">
@@ -837,7 +1055,7 @@ export function ClipEditor({
                       )}
                     </div>
                   </Field>
-                  {settings.reframeMode !== "manual" && settings.reframeMode !== "center" && (
+                  {trackedMode && (
                     <>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <Field label="Subject">
@@ -866,18 +1084,19 @@ export function ClipEditor({
                         <Field label="Camera movement">
                           <select
                             className="select"
-                            value={settings.reframeCamera}
+                            value={cameraValue}
                             onChange={(e) => update("reframeCamera", e.target.value)}
                           >
                             <option value="smooth">Smooth</option>
-                            <option value="normal">Normal</option>
-                            <option value="responsive">Responsive</option>
+                            <option value="dynamic">Dynamic</option>
+                            <option value="fast">Fast</option>
+                            <option value="cinematic">Cinematic</option>
                           </select>
                         </Field>
                         <Field label="Zoom" hint={`${Math.round(settings.reframeZoom * 100)}%`}>
                           <input
                             type="range"
-                            min={0.5}
+                            min={1}
                             max={2}
                             step={0.05}
                             value={settings.reframeZoom}
@@ -886,16 +1105,114 @@ export function ClipEditor({
                           />
                         </Field>
                       </div>
-                      <button
-                        type="button"
-                        onClick={prepareReframe}
-                        disabled={reframeLoading}
-                        className="btn btn-secondary btn-sm"
-                      >
-                        {reframeLoading ? "Analysing…" : "Analyse faces"}
-                      </button>
+                      <label className="flex items-center gap-2 text-xs text-mist">
+                        <input
+                          type="checkbox"
+                          checked={settings.reframeLock}
+                          onChange={(e) => update("reframeLock", e.target.checked)}
+                          className="h-4 w-4 accent-violet-500"
+                        />
+                        Lock the selected subject (use Person 1/2/3 to pick a subject; Automatic locks the primary person)
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={prepareReframe}
+                          disabled={reframeLoading || reframeComposing}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          {reframeLoading ? "Analysing…" : rawAvailable ? "Re-analyse faces" : "Analyse faces"}
+                        </button>
+                        <span className="text-[0.65rem] text-muted">
+                          {rawAvailable
+                            ? "Tracking data is cached. Mode, aspect, zoom and smoothing changes recompose it without a new charge."
+                            : "The first analysis costs credits once. Later changes reuse cached tracking data."}
+                        </span>
+                      </div>
+                      {reframeComposing && (
+                        <p className="helper text-violet-200">Updating crop path from cached tracking…</p>
+                      )}
                       {reframeStatus && <p className="helper">{reframeStatus}</p>}
-                      {reframePreviewUrl && (
+                      <div className="space-y-2 rounded-lg border border-line/70 bg-panel/40 p-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-mist">Manual crop keyframes</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={addKeyframeAtPlayhead}
+                              className="btn btn-ghost btn-sm"
+                              disabled={!rawAvailable || reframeComposing}
+                            >
+                              + Add at playhead
+                            </button>
+                            {settings.reframeKeyframes.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => update("reframeKeyframes", [])}
+                                className="btn btn-ghost btn-sm"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {settings.reframeKeyframes.length === 0 ? (
+                          <p className="helper">
+                            Automatic path. Pause on a moment, add a keyframe, then adjust X/Y to
+                            correct the crop there. The correction blends back to automatic tracking.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {settings.reframeKeyframes.map((k, i) => (
+                              <div key={i} className="space-y-1.5 rounded-lg border border-line/60 p-2 text-[0.68rem]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-mist">Keyframe at {k.time.toFixed(2)}s</span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove keyframe at ${k.time.toFixed(2)} seconds`}
+                                    onClick={() => removeKeyframe(i)}
+                                    className="text-muted hover:text-red-300"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                                <label className="flex items-center gap-2 text-muted">
+                                  X
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    value={k.x}
+                                    onChange={(e) => updateKeyframe(i, { x: Number(e.target.value) })}
+                                    className="min-w-0 flex-1 accent-violet-500"
+                                  />
+                                  <span className="w-9 text-right">{Math.round(k.x * 100)}%</span>
+                                </label>
+                                <label className="flex items-center gap-2 text-muted">
+                                  Y
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    value={k.y}
+                                    onChange={(e) => updateKeyframe(i, { y: Number(e.target.value) })}
+                                    className="min-w-0 flex-1 accent-violet-500"
+                                  />
+                                  <span className="w-9 text-right">{Math.round(k.y * 100)}%</span>
+                                </label>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {!showLivePreview && rawAvailable && (
+                        <p className="helper">
+                          The live tracked preview appears in the main preview when the source video is ready.
+                        </p>
+                      )}
+                      {!showLivePreview && reframePreviewUrl && (
                         <img
                           src={reframePreviewUrl}
                           alt="Face tracking preview"
@@ -906,8 +1223,9 @@ export function ClipEditor({
                   )}
                 </div>
                   <p className="helper">
-                    Manual X/Y controls apply when mode is Manual. Auto modes use the
-                    cloud-generated crop path on render.
+                    Focal point X/Y shifts the framing in every mode. In auto modes it offsets the
+                    tracked subject. Zoom above 100% crops closer. Auto modes use the generated crop
+                    path in the preview, saved project and final export.
                   </p>
                   </div>
                 </details>
@@ -1145,7 +1463,7 @@ export function ClipEditor({
         busy={reframeLoading}
         onConfirm={runReframeAnalyze}
         onCancel={() => setReframeConfirmOpen(false)}
-        extra={<p className="mt-1 text-xs text-muted">One face-tracking analysis will run and a crop preview will be saved.</p>}
+        extra={<p className="mt-1 text-xs text-muted">Face and person tracking will run on this clip. The raw tracks are cached, so later mode, aspect, zoom and smoothing changes do not cost credits.</p>}
       />
       {voiceoverEnabled && voiceoverOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">

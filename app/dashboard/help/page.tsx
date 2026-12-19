@@ -59,6 +59,9 @@ const ENV_VARS = [
   { name: "SESSION_SECRET", purpose: "Signs session cookies and media URLs (auto-generated in dev)", required: false },
   { name: "MAX_UPLOAD_MB", purpose: `Upload limit (currently ${config.maxUploadMb} MB)`, required: false },
   { name: "WORKER_MODE", purpose: "inline (default) or external", required: false },
+  { name: "FACE_TRACK_PYTHON", purpose: "Python executable for Smart Reframe (default .venv/bin/python or python3)", required: false },
+  { name: "FACE_MODEL_PATH", purpose: "YuNet face model path (default models/face_detection_yunet.onnx)", required: false },
+  { name: "PERSON_MODEL_PATH", purpose: "MediaPipe person model path (default models/person_detection_mediapipe_2023mar.onnx)", required: false },
 ];
 
 export default function HelpPage() {
@@ -170,7 +173,7 @@ export default function HelpPage() {
         </h2>
         <ul className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
           {[
-            ["Speaker diarization", "Face tracking follows the main visible subject; it does not identify who is speaking from audio."],
+            ["Speaker diarization", "No audio diarization is implemented. Active Speaker mode uses mouth-motion evidence plus transcript word timing to choose a tracked face. That is visual evidence only and can be wrong."],
             ["B-roll insertion", "No licensed stock provider is connected."],
             ["Noise reduction", "No denoise model is wired up."],
             ["Email delivery", "Reset links and notifications surface in-app only."],

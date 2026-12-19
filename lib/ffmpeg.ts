@@ -373,7 +373,9 @@ export async function renderClip(opts: RenderOptions) {
     const xExpr = buildCropExpr(kfs, "x", opts.sourceWidth, cwE, maxDx);
     const yExpr = buildCropExpr(kfs, "y", opts.sourceHeight, chE, maxDy);
     const scale = cwE !== outW || chE !== outH ? `,scale=${outW}:${outH}:flags=lanczos` : "";
-    filters.push(`[0:v]crop='${cwE}:${chE}:${xExpr}:${yExpr}'${scale}[base]`);
+    // Keyframe times are output-relative. Reset timestamps after input seek
+    // so the crop filter sees t = 0 on the first rendered frame.
+    filters.push(`[0:v]setpts=PTS-STARTPTS,crop='${cwE}:${chE}:${xExpr}:${yExpr}'${scale}[base]`);
     lastLabel = "base";
     videoHasFilters = true;
   } else {

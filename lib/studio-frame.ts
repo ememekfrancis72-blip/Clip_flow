@@ -36,8 +36,11 @@ export type ClipFrame = {
   reframeMode: "auto" | "speaker" | "multi" | "center" | "manual";
   reframeSubject: "auto" | "person1" | "person2" | "person3";
   reframeSensitivity: "low" | "balanced" | "high";
-  reframeCamera: "smooth" | "normal" | "responsive";
+  reframeCamera: "smooth" | "dynamic" | "fast" | "cinematic" | "normal" | "responsive";
   reframeZoom: number;
+  reframeLock: boolean;
+  /** Manual crop overrides. time is seconds from the clip start; x/y are 0..1 crop centre. */
+  reframeKeyframes: Array<{ time: number; x: number; y: number }>;
   volume: number;
   normalizeAudio: boolean;
   /** Voiceover and music tracks. One element per audio track. */
@@ -108,12 +111,22 @@ export function clampFrame(frame: ClipFrame): ClipFrame {
     )
       ? frame.reframeSensitivity
       : "balanced",
-    reframeCamera: (["smooth", "normal", "responsive"] as ClipFrame["reframeCamera"][]).includes(
+    reframeCamera: (["smooth", "dynamic", "fast", "cinematic", "normal", "responsive"] as ClipFrame["reframeCamera"][]).includes(
       frame.reframeCamera,
     )
       ? frame.reframeCamera
       : "smooth",
     reframeZoom: zoom(frame.reframeZoom),
+    reframeLock: Boolean(frame.reframeLock),
+    reframeKeyframes: (Array.isArray(frame.reframeKeyframes) ? frame.reframeKeyframes : [])
+      .filter((k) => k && Number.isFinite(k.time) && Number.isFinite(k.x) && Number.isFinite(k.y))
+      .slice(0, 60)
+      .map((k) => ({
+        time: Math.max(0, k.time),
+        x: Math.min(1, Math.max(0, k.x)),
+        y: Math.min(1, Math.max(0, k.y)),
+      }))
+      .sort((a, b) => a.time - b.time),
     volume: volume(frame.volume),
     normalizeAudio: Boolean(frame.normalizeAudio),
     audioTracks: (frame.audioTracks ?? []).map((track) => ({
@@ -213,6 +226,8 @@ export function blankFrame(clipDuration: number, aspect: AspectRatio = "9:16"): 
     reframeSensitivity: "balanced",
     reframeCamera: "smooth",
     reframeZoom: 1,
+    reframeLock: false,
+    reframeKeyframes: [],
     volume: 1,
     normalizeAudio: true,
     audioTracks: [],

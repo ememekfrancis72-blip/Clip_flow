@@ -32,3 +32,5 @@ weglot/*.log
 
 .eval-credits
 .eval-modal
+# Test environment
+.venv

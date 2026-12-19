@@ -47,6 +47,16 @@ export function StudioPreview({
   const frameRef = useRef<ClipFrame>(frame);
   frameRef.current = frame;
 
+  // Size the canvas to match the chosen aspect ratio so the preview stays sharp
+  // and the draw routine never bails out on a mismatched canvas.
+  const [aw, ah] = (frame.aspectRatio ?? "9:16").split(":").map(Number);
+  const portrait = ah >= aw;
+  const canvasW = portrait ? 270 : Math.round(270 * aw / ah);
+  const canvasH = portrait ? Math.round(270 * ah / aw) : 270;
+  const aspectCss = `${aw} / ${ah}`;
+  // Cap the height at 520px without breaking the aspect ratio.
+  const maxPreviewWidth = Math.floor((520 * aw) / ah);
+
   const draw = useCallback(
     (time: number): void => {
       const canvas = canvasRef.current;
@@ -115,7 +125,8 @@ export function StudioPreview({
         if (text) {
           caption = text;
         } else {
-          const active = words.filter((w) => time >= w.start && time <= w.end);
+          const sourceTime = time + (f.trimStart ?? 0);
+          const active = words.filter((w) => sourceTime >= w.start && sourceTime <= w.end);
           if (active.length) caption = active.map((w) => w.word).join(" ");
         }
         if (caption) {
@@ -151,7 +162,8 @@ export function StudioPreview({
       }
 
       // Playhead line so the preview shows where the clip is.
-      const duration = Math.max(0.1, f.duration);
+      const videoDuration = video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : f.duration;
+      const duration = Math.max(0.1, videoDuration);
       const x = Math.min(canvasW, (time / duration) * canvasW);
       ctx.fillStyle = "rgba(168, 85, 247, 0.9)";
       ctx.fillRect(x - 1, 0, 2, canvasH);
@@ -209,8 +221,8 @@ export function StudioPreview({
   return (
     <div className="space-y-2">
       <div
-        className="relative mx-auto w-full overflow-hidden rounded-xl bg-black"
-        style={{ aspectRatio: "9 / 16", maxHeight: 520 }}
+        className="relative mx-auto overflow-hidden rounded-xl bg-black"
+        style={{ aspectRatio: aspectCss, width: `min(100%, ${maxPreviewWidth}px)` }}
         role="group"
         aria-label="Video preview"
       >
@@ -225,8 +237,8 @@ export function StudioPreview({
         />
         <canvas
           ref={canvasRef}
-          width={270}
-          height={480}
+          width={canvasW}
+          height={canvasH}
           className="pointer-events-none absolute inset-0 h-full w-full object-contain"
           aria-hidden
         />
@@ -239,7 +251,7 @@ export function StudioPreview({
         <button
           type="button"
           onClick={toggle}
-          className="absolute bottom-2 left-2 grid h-10 w-10 place-items-center rounded-full bg-black/70 text-white ring-1 ring-white/20 transition hover:bg-black/90"
+          className="absolute bottom-2 left-2 grid h-11 w-11 place-items-center rounded-full bg-black/70 text-white ring-1 ring-white/20 transition hover:bg-black/90"
           aria-label={playing ? "Pause preview" : "Play preview"}
         >
           {playing ? <Pause size={18} /> : <Play size={18} />}
@@ -250,7 +262,7 @@ export function StudioPreview({
         <button
           type="button"
           aria-label="Fullscreen preview"
-          className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-md bg-black/60 text-white/80 ring-1 ring-white/20 transition hover:bg-black/90"
+          className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-md bg-black/60 text-white/80 ring-1 ring-white/20 transition hover:bg-black/90"
           onClick={() => {
             const el = document.querySelector('[data-preview-root="true"]') as HTMLElement | null;
             if (!el) return;

@@ -46,7 +46,7 @@ Captured at the start of development (2026-12-06) inside the Freebuff cloud work
 | Payments | Disabled | Set `PAYSTACK_SECRET_KEY`; webhook endpoint is `/api/billing/webhook`. |
 | Email (reset links, notifications) | Not configured | Add an SMTP/API email provider. In development the reset link is returned in the UI. |
 | Managed database / object storage | Not available in this VM | SQLite + local disk are isolated behind `lib/db.ts` and `lib/storage.ts` for a Postgres/S3 swap. |
-| Smart face tracking | Implemented (YuNet ONNX + FFmpeg dynamic crop) | Needs the Python environment from `requirements-face.txt` and `models/face_detection_yunet.onnx`; falls back to centre crop with a clear status when detection is unavailable. Manual x/y remains available. |
+| Smart Reframe 2.0 | Implemented (YuNet face ONNX + MediaPipe person ONNX + TypeScript crop composer + FFmpeg moving crop) | Needs `onnxruntime`, `numpy`, `Pillow` from `requirements-face.txt` (no OpenCV) and both files in `models/`. Python runs only for the first analysis of a clip; raw tracks are cached in `reframe_tracks`. If Python or a model is missing, the API returns the exact reason. Active Speaker uses mouth motion + transcript timing, not audio diarization; low confidence falls back to the primary person or safe framing. |
 | B-roll, noise reduction | Not implemented | Listed as unavailable rather than faked. |
 
 ## 4. Deployment limitations

@@ -90,6 +90,14 @@ const ASPECT_LABEL: Record<string, string> = {
 
 type Tab = "video" | "captions" | "audio" | "brand" | "text";
 
+const STUDIO_TABS: ReadonlyArray<{ id: Tab; label: string; icon: typeof Film }> = [
+  { id: "video", label: "Video", icon: Film },
+  { id: "captions", label: "Captions", icon: Captions },
+  { id: "text", label: "Text", icon: Type },
+  { id: "audio", label: "Audio", icon: Volume2 },
+  { id: "brand", label: "Brand", icon: Sparkles },
+];
+
 export function ClipStudio({
   clipId,
   plan,
@@ -115,6 +123,7 @@ export function ClipStudio({
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [job, setJob] = useState<{ status: string; progress: number; stage: string; error: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reframeNote, setReframeNote] = useState<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameRef = useRef<ClipFrame | null>(null);
   const clipRef = useRef<ClipPayload | null>(null);
@@ -185,6 +194,35 @@ export function ClipStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
     void load();
   }, []);
+
+  // Tell the user truthfully whether real tracking data exists for auto modes.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/clips/${clipId}/reframe`, { cache: "no-store" });
+        const data = (await res.json().catch(() => ({}))) as {
+          available?: boolean;
+          reason?: string | null;
+          rawAvailable?: boolean;
+          analysis?: unknown;
+        };
+        if (cancelled) return;
+        if (data.available === false) {
+          setReframeNote(`Smart Reframe engine is not available: ${data.reason || "dependency missing"}`);
+        } else if (data.rawAvailable || data.analysis) {
+          setReframeNote("Tracking data is ready. Changes here store your settings; Save & render recomposes the crop path from cached tracking.");
+        } else {
+          setReframeNote("No tracking data yet. Open this clip in the clip editor and press Analyse faces. Auto modes fall back to centre crop until tracking exists.");
+        }
+      } catch {
+        if (!cancelled) setReframeNote("Could not check Smart Reframe status.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [clipId]);
 
   const apply = useCallback<(patch: Parameters<typeof applyPatch>[1], action?: EditAction) => void>(
     (patch, action = "update") => {
@@ -390,7 +428,7 @@ export function ClipStudio({
           <input
             value={clip.title}
             onChange={(e) => setClip((c) => (c ? { ...c, title: e.target.value } : c))}
-            className="w-44 truncate border-none bg-transparent text-base font-bold text-mist outline-none focus:underline"
+            className="w-32 sm:w-44 truncate border-none bg-transparent text-base font-bold text-mist outline-none focus:underline"
             aria-label="Clip title"
           />
           <div className="flex flex-wrap items-center gap-2 text-[0.68rem] text-muted">
@@ -466,23 +504,15 @@ export function ClipStudio({
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)_320px]">
         {/* LEFT TOOL PANEL */}
-        <aside className="order-3 space-y-2 lg:order-none lg:sticky lg:top-4 lg:self-start">
+        <aside className="hidden space-y-2 lg:sticky lg:top-4 lg:block lg:self-start">
           <p className="px-1 text-[0.68rem] font-semibold uppercase tracking-wider text-muted">Tools</p>
-          {(
-            [
-              { id: "video", label: "Video", icon: Film },
-              { id: "captions", label: "Captions", icon: Captions },
-              { id: "text", label: "Text", icon: Type },
-              { id: "audio", label: "Audio", icon: Volume2 },
-              { id: "brand", label: "Brand", icon: Sparkles },
-            ] as Array<{ id: Tab; label: string; icon: typeof Film }>
-          ).map((item) => (
+          {STUDIO_TABS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
               className={cx(
-                "flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
+                "studio-tool-btn flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
                 tab === item.id
                   ? "border-violet/60 bg-violet-500/10 text-mist"
                   : "border-line text-muted hover:bg-panel-2/60 hover:text-mist",
@@ -573,23 +603,6 @@ export function ClipStudio({
                     selected={selectedId === "main"}
                     secondsPerPx={1 / 60}
                     onSelect={() => setSelectedId("main")}
-                    onDragStart={(event, offset) => {
-                      // Drag moves the clip within the track: the whole clip
-                      // shifts, the trim stays. This is the reorder/move gesture.
-                      const startX = event.clientX - offset;
-                      const onMove = (e: MouseEvent) => {
-                        const delta = (e.clientX - startX) / 60;
-                        setFrame((f) =>
-                          f ? clampFrameSafe({ ...f, start: Math.max(0, Math.min((clips[0]?.duration ?? 0) - f.duration, delta)), trimStart: f.trimStart, trimEnd: f.trimEnd }) : f,
-                        );
-                      };
-                      const onUp = () => {
-                        window.removeEventListener("mousemove", onMove);
-                        window.removeEventListener("mouseup", onUp);
-                      };
-                      window.addEventListener("mousemove", onMove);
-                      window.addEventListener("mouseup", onUp);
-                    }}
                     onTrimStart={() => setSelectedId("main")}
                     onTrimEnd={() => setSelectedId("main")}
                     onSplit={() => {
@@ -614,7 +627,7 @@ export function ClipStudio({
                       step={0.1}
                       value={frame.trimStart}
                       onChange={(e) => setTrimStart(Number(e.target.value))}
-                      className="mt-1 w-full rounded-lg border border-line bg-panel px-2 py-1 text-sm text-mist"
+                      className="mt-1 w-full rounded-lg border border-line bg-panel px-2 py-2 text-sm text-mist min-h-[44px]"
                     />
                   </label>
                   <label className="block text-[0.7rem] text-muted">
@@ -626,7 +639,7 @@ export function ClipStudio({
                       step={0.1}
                       value={frame.trimEnd}
                       onChange={(e) => setTrimEnd(Number(e.target.value))}
-                      className="mt-1 w-full rounded-lg border border-line bg-panel px-2 py-1 text-sm text-mist"
+                      className="mt-1 w-full rounded-lg border border-line bg-panel px-2 py-2 text-sm text-mist min-h-[44px]"
                     />
                   </label>
                 </div>
@@ -674,21 +687,13 @@ export function ClipStudio({
         <div className="order-2 lg:order-none">
           <div className="card overflow-hidden">
             <div className="flex border-b border-line bg-panel-2/40">
-              {(
-                [
-                  { id: "video", label: "Video" },
-                  { id: "captions", label: "Captions" },
-                  { id: "text", label: "Text" },
-                  { id: "audio", label: "Audio" },
-                  { id: "brand", label: "Brand" },
-                ] as Array<{ id: Tab; label: string }>
-              ).map((item) => (
+              {STUDIO_TABS.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
                   className={cx(
-                    "flex-1 px-2 py-2.5 text-xs font-semibold transition",
+                    "studio-tab-btn flex-1 px-2 py-2.5 text-xs font-semibold transition",
                     tab === item.id ? "text-mist" : "text-muted hover:text-mist",
                   )}
                 >
@@ -791,7 +796,7 @@ export function ClipStudio({
                       <Field label="Reframe zoom" hint={`${Math.round(frame.reframeZoom * 100)}%`}>
                         <input
                           type="range"
-                          min={0.5}
+                          min={1}
                           max={2}
                           step={0.05}
                           value={frame.reframeZoom}
@@ -812,9 +817,55 @@ export function ClipStudio({
                           <option value="multi">Multi-person</option>
                         </select>
                       </Field>
+                      {["auto", "speaker", "multi"].includes(frame.reframeMode) && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Field label="Camera">
+                              <select
+                                className="select"
+                                value={
+                                  frame.reframeCamera === "normal"
+                                    ? "dynamic"
+                                    : frame.reframeCamera === "responsive"
+                                      ? "fast"
+                                      : frame.reframeCamera
+                                }
+                                onChange={(e) => apply({ reframeCamera: e.target.value as ClipFrame["reframeCamera"] })}
+                              >
+                                <option value="smooth">Smooth</option>
+                                <option value="dynamic">Dynamic</option>
+                                <option value="fast">Fast</option>
+                                <option value="cinematic">Cinematic</option>
+                              </select>
+                            </Field>
+                            <Field label="Sensitivity">
+                              <select
+                                className="select"
+                                value={frame.reframeSensitivity}
+                                onChange={(e) =>
+                                  apply({ reframeSensitivity: e.target.value as ClipFrame["reframeSensitivity"] })
+                                }
+                              >
+                                <option value="low">Low</option>
+                                <option value="balanced">Balanced</option>
+                                <option value="high">High</option>
+                              </select>
+                            </Field>
+                          </div>
+                          <label className="flex items-center gap-2 text-[0.72rem] text-mist">
+                            <input
+                              type="checkbox"
+                              checked={frame.reframeLock}
+                              onChange={(e) => apply({ reframeLock: e.target.checked })}
+                              className="h-4 w-4 accent-violet-500"
+                            />
+                            Lock the selected subject
+                          </label>
+                        </>
+                      )}
                       <p className="helper">
-                        Cloud face tracking is a paid step that runs on render. Choose an auto mode,
-                        then Save &amp; render to write the tracked crop into the clip.
+                        {reframeNote ??
+                          "Auto modes use the real tracking path on render only when tracking data exists."}
                       </p>
                     </div>
                   </details>
@@ -1080,6 +1131,8 @@ function serializeFrame(frame: ClipFrame): Record<string, unknown> {
     reframeSensitivity: frame.reframeSensitivity,
     reframeCamera: frame.reframeCamera,
     reframeZoom: frame.reframeZoom,
+    reframeLock: frame.reframeLock,
+    reframeKeyframes: frame.reframeKeyframes,
     volume: frame.volume,
     normalizeAudio: frame.normalizeAudio,
     audioTracks: frame.audioTracks.map((t) => ({

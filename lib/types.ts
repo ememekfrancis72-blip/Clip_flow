@@ -44,8 +44,10 @@ export type ClipSettings = {
   reframeMode?: "auto" | "speaker" | "multi" | "center" | "manual";
   reframeSubject?: "auto" | "person1" | "person2" | "person3";
   reframeSensitivity?: "low" | "balanced" | "high";
-  reframeCamera?: "smooth" | "normal" | "responsive";
+  reframeCamera?: "smooth" | "dynamic" | "fast" | "cinematic" | "normal" | "responsive";
   reframeZoom?: number;
+  reframeLock?: boolean;
+  reframeKeyframes?: Array<{ time: number; x: number; y: number }>;
   reframeAnalysisId?: string;
   volume?: number; // 0..2
   normalizeAudio?: boolean;
