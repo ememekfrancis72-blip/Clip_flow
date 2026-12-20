@@ -34,3 +34,8 @@ weglot/*.log
 .eval-modal
 # Test environment
 .venv
+
+# Playwright output
+test-results/
+playwright-report/
+playwright/.cache/

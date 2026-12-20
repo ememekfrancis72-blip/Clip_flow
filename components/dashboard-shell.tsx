@@ -268,8 +268,11 @@ export function DashboardShell({
 
   const accountMenu = (
     <div
-      className="glass-surface glass-menu absolute right-0 top-[calc(100%+0.5rem)] z-50 overflow-hidden"
-      style={{ width: 290, maxWidth: "calc(100vw - 1rem)", maxHeight: "calc(100dvh - 2rem)" }}
+      className={cx(
+        "glass-surface glass-menu-float overflow-hidden rounded-2xl border border-line/70",
+        menuOpen === "sidebar" && "glass-menu-float-start",
+      )}
+      style={{ width: 290, maxWidth: "100%" }}
       onPointerMove={trackGlass}
       onPointerLeave={restGlass}
       role="menu"

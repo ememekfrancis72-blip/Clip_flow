@@ -620,6 +620,16 @@ input, textarea, select, button { font: inherit; }
 .glass-menu.closing {
   animation: glass-menu-out var(--glass-duration) var(--glass-easing) both;
 }
+/* Enter animation for menus placed by the FloatingMenu portal wrapper. The
+   wrapper carries the fixed-position transform from Floating UI, so the
+   animation runs on the inner panel and never moves the wrapper. */
+.glass-menu-float {
+  animation: glass-menu-in var(--glass-duration) var(--glass-easing) both;
+  transform-origin: top right;
+}
+.glass-menu-float-start {
+  transform-origin: top left;
+}
 
 /* Option row shared by menus, listboxes and popovers. */
 .glass-option {
@@ -768,6 +778,7 @@ input, textarea, select, button { font: inherit; }
 /* Reduced motion: disable glass entrance animations and motion transitions. */
 @media (prefers-reduced-motion: reduce) {
   .glass-menu,
+  .glass-menu-float,
   .glass-select-popup,
   .glass-option,
   .glass-trigger {

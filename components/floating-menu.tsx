@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import {
   useFloating,
   autoUpdate,
@@ -11,6 +12,7 @@ import {
   type UseFloatingReturn,
   type UseFloatingOptions,
   type ReferenceType,
+  type Placement,
 } from "@floating-ui/react-dom";
 
 export type FloatingMenuOptions = Omit<UseFloatingOptions, "placement"> & {
@@ -36,12 +38,16 @@ export function useFloatingMenu({
   maxHeight = 320,
   ...rest
 }: FloatingMenuOptions = {}): UseFloatingReturn<ReferenceType> {
+  // Floating UI needs the full "side-alignment" placement, otherwise every
+  // menu falls back to start alignment and can run off the right edge.
+  const computedPlacement = `${placement}-${align}` as Placement;
   return useFloating({
-    placement: placement as "bottom" | "top" | "left" | "right",
+    placement: computedPlacement,
+    strategy: "fixed",
     open: true,
     middleware: [
       offset(offsetPx),
-      flip({ padding, fallbackPlacements: ["top", "left", "right"] as const }),
+      flip({ padding, fallbackPlacements: [`top-${align}`, `bottom-${align}`] as Placement[] }),
       shift({ padding }),
       size({
         padding,
@@ -133,22 +139,30 @@ export function FloatingMenu({
   };
 
   const box: React.CSSProperties = {
-    position: "absolute",
+    position: "fixed",
     ...floatingStyles,
     zIndex,
+    // The menu is a normal-flow child of this box, so the box always has the
+    // menu's real size. flip/shift/size need that size to keep it on screen.
+    display: "block",
     ...(style ?? {}),
   };
 
   if (!menu && !children) return null;
+  // Portals need a browser document; menus only open on a click, so this is
+  // always available by the time the menu renders.
+  if (typeof document === "undefined") return null;
 
-  // Portal the menu to the body so overflow containers cannot clip it.
-  return (
+  // Portal the menu to the body so overflow containers cannot clip it and the
+  // fixed position stays relative to the visible viewport.
+  return createPortal(
     <div
       ref={setMenuRef}
       className={className}
       style={box}
     >
       {menu ?? children}
-    </div>
+    </div>,
+    document.body,
   );
 }
