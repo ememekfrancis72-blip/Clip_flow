@@ -154,3 +154,61 @@ test("a plain value list keeps the same row layout", async ({ page }) => {
   const viewport = page.viewportSize()!;
   expect(edgeOverflow((await listbox.boundingBox())!, viewport)).toBeNull();
 });
+
+test("menu pops out on open and plays the reverse motion on close", async ({ page }) => {
+  await openSettings(page, 375);
+  const listbox = await openSelect(page, "caption");
+
+  // Opening runs the shared pop-out animation.
+  const opening = await listbox.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { name: style.animationName, duration: style.animationDuration };
+  });
+  expect(opening.name).toBe("menu-pop-in");
+  expect(Number.parseFloat(opening.duration)).toBeGreaterThanOrEqual(0.2);
+
+  // Closing keeps the panel mounted for its reverse animation, then removes it.
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(() => listbox.evaluate((node) => getComputedStyle(node).animationName), { timeout: 1_000 })
+    .toBe("menu-pop-out");
+  await expect(listbox).toHaveClass(/closing/);
+
+  // It finishes instead of vanishing mid-animation.
+  await expect(page.getByRole("listbox")).toHaveCount(0, { timeout: 3_000 });
+  await expect(page.locator("#caption")).toHaveAttribute("aria-expanded", "false");
+});
+
+test("repeated tapping never leaves a stuck menu", async ({ page }) => {
+  await openSettings(page, 375);
+  const trigger = page.locator("#caption");
+  const listbox = page.getByRole("listbox");
+
+  for (let round = 0; round < 3; round += 1) {
+    await trigger.click();
+    await expect(listbox).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+
+  // Re-opening during the close animation cancels the close.
+  await trigger.click();
+  await expect(listbox).toBeVisible();
+  await expect(listbox).not.toHaveClass(/closing/);
+  await expect(listbox).toHaveCount(1);
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+  // One final close leaves nothing behind.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0, { timeout: 3_000 });
+});
+
+test.describe("reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("menus open without animation", async ({ page }) => {
+    await openSettings(page, 375);
+    const listbox = await openSelect(page, "caption");
+    const names = await listbox.evaluate((node) => getComputedStyle(node).animationName);
+    expect(names).toBe("none");
+  });
+});

@@ -610,27 +610,11 @@ input, textarea, select, button { font: inherit; }
   max-height: min(24rem, calc(100dvh - 2rem));
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: glass-menu-in var(--glass-duration) var(--glass-easing) both;
-  transform-origin: top left;
 }
 .glass-menu-end {
   left: auto;
   right: 0;
 }
-.glass-menu.closing {
-  animation: glass-menu-out var(--glass-duration) var(--glass-easing) both;
-}
-/* Enter animation for menus placed by the FloatingMenu portal wrapper. The
-   wrapper carries the fixed-position transform from Floating UI, so the
-   animation runs on the inner panel and never moves the wrapper. */
-.glass-menu-float {
-  animation: glass-menu-in var(--glass-duration) var(--glass-easing) both;
-  transform-origin: top right;
-}
-.glass-menu-float-start {
-  transform-origin: top left;
-}
-
 /* Menus and popovers carry real content over other content, so they sit on a
    solid base. The gradient, hairline border, inner highlight and shadow keep
    the Liquid Glass look without letting the page show through the labels. */
@@ -652,28 +636,6 @@ input, textarea, select, button { font: inherit; }
     var(--panel);
 }
 
-@keyframes glass-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes glass-popover-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
-
 /* Popover panel placed by the FloatingMenu portal. The portal wrapper owns
    the position and the max size; this panel draws the glass, scrolls on its
    own and animates. Flex layout inside the wrapper keeps the panel inside
@@ -690,12 +652,102 @@ input, textarea, select, button { font: inherit; }
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  transform-origin: top center;
-  animation: glass-popover-in var(--glass-duration) var(--glass-easing) both;
 }
-.glass-popover.closing {
-  animation: glass-popover-out var(--glass-duration) var(--glass-easing) both;
+
+/* --------------------------------------------------------------------------
+   Menu motion: every dropdown, popover and floating menu pops out of its
+   trigger and plays the same motion in reverse when it closes. Only the
+   panel is animated; the fixed positioning wrapper never moves, so floating
+   placement, viewport clamping and measuring stay exact.
+   -------------------------------------------------------------------------- */
+.glass-popover,
+.glass-menu,
+.glass-menu-float,
+.glass-select-popup {
+  --menu-from-scale: 0.92;
+  --menu-exit-scale: 0.95;
+  --menu-from-x: 0px;
+  --menu-from-y: -7px;
+  --menu-exit-x: 0px;
+  --menu-exit-y: -3px;
+  transform-origin: top center;
+  animation: menu-pop-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.glass-popover.closing,
+.glass-menu.closing,
+.glass-menu-float.closing,
+.glass-select-popup.closing {
+  animation: menu-pop-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
+}
+
+/* A menu that flips above its trigger pops upward and sinks back down. */
+[data-side="top"] > .glass-popover,
+[data-side="top"] > .glass-menu-float {
+  --menu-from-y: 9px;
+  --menu-exit-y: 4px;
+  transform-origin: bottom center;
+}
+/* A menu placed beside its trigger grows out of the edge next to it. */
+[data-side="left"] > .glass-popover,
+[data-side="left"] > .glass-menu-float {
+  --menu-from-x: 10px;
+  --menu-exit-x: 4px;
+  --menu-from-y: 0px;
+  --menu-exit-y: 0px;
+  transform-origin: right center;
+}
+[data-side="right"] > .glass-popover,
+[data-side="right"] > .glass-menu-float {
+  --menu-from-x: -10px;
+  --menu-exit-x: -4px;
+  --menu-from-y: 0px;
+  --menu-exit-y: 0px;
+  transform-origin: left center;
+}
+
+/* A short sheen, like light catching the glass as it opens. */
+.glass-popover::after,
+.glass-menu-float::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 58%);
+  opacity: 0;
+  animation: menu-sheen 420ms ease-out both;
+}
+
+@keyframes menu-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--menu-from-x), var(--menu-from-y), 0) scale(var(--menu-from-scale));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes menu-pop-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(var(--menu-exit-x), var(--menu-exit-y), 0) scale(var(--menu-exit-scale));
+  }
+}
+
+@keyframes menu-sheen {
+  from {
+    opacity: 0.16;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 /* Option row shared by every menu, listbox and popover: fixed icon slot,
@@ -843,42 +895,11 @@ input, textarea, select, button { font: inherit; }
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.35rem;
-  animation: glass-menu-in var(--glass-duration) var(--glass-easing) both;
-  transform-origin: top left;
-}
-.glass-select-popup.closing {
-  animation: glass-menu-out var(--glass-duration) var(--glass-easing) both;
 }
 
 .glass-select-popup.glass-menu-end {
   left: auto;
   right: 0;
-}
-
-@keyframes glass-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-    filter: blur(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes glass-menu-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-    filter: blur(6px);
-  }
 }
 
 /* Fallback when backdrop-filter is not supported: use a solid surface. */

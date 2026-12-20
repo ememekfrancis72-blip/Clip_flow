@@ -38,6 +38,7 @@ import {
 import type { CleanupResult, FileKind, FmFile, FmFolder, FmStorage } from "@/lib/file-manager";
 import { useToast } from "./toast";
 import { cx } from "./ui";
+import { MENU_CLOSE_MS } from "./menu-presence";
 import { GlassSelect } from "./glass";
 
 type ListResponse = {
@@ -344,6 +345,9 @@ export function FileManager() {
 
   const [preview, setPreview] = useState<FmFile | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; file: FmFile } | null>(null);
+  const [menuClosing, setMenuClosing] = useState(false);
+  const menuCloseTimer = useRef<number | undefined>(undefined);
+  const menuRef = useRef(menu);
   const [modal, setModal] = useState<ModalState>(null);
   const [moveTarget, setMoveTarget] = useState("");
 
@@ -364,7 +368,7 @@ export function FileManager() {
     setLoading(true);
     setSelected(new Set());
     setFolderId("all");
-    setMenu(null);
+    closeMenu();
     (async () => {
       try {
         const list = await fetchList(projectFilter);
@@ -392,11 +396,11 @@ export function FileManager() {
 
   useEffect(() => {
     function onDown() {
-      setMenu(null);
+      closeMenu();
     }
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setMenu(null);
+        closeMenu();
         setPreview(null);
         setModal(null);
       }
@@ -751,18 +755,37 @@ export function FileManager() {
     });
   }
 
+  // The context menu stays mounted for its reverse animation, then unmounts.
+  function closeMenu() {
+    if (!menuRef.current || menuClosing) return;
+    setMenuClosing(true);
+    window.clearTimeout(menuCloseTimer.current);
+    menuCloseTimer.current = window.setTimeout(() => {
+      setMenu(null);
+      setMenuClosing(false);
+    }, MENU_CLOSE_MS);
+  }
+
+  useEffect(() => {
+    menuRef.current = menu;
+  }, [menu]);
+
+  useEffect(() => () => window.clearTimeout(menuCloseTimer.current), []);
+
   function openContextMenu(event: React.MouseEvent, file: FmFile) {
     event.preventDefault();
     event.stopPropagation();
     const x = Math.min(event.clientX, Math.max(8, window.innerWidth - 236));
     const y = Math.min(event.clientY, Math.max(8, window.innerHeight - 320));
+    window.clearTimeout(menuCloseTimer.current);
+    setMenuClosing(false);
     setMenu({ x, y, file });
   }
 
   function selectFolderAndView(id: string) {
     setView("files");
     setFolderId(id);
-    setMenu(null);
+    closeMenu();
   }
 
   async function refreshCleanup() {
@@ -1787,7 +1810,10 @@ export function FileManager() {
       {menu && (
         <Portal>
         <div
-          className="glass-surface glass-menu fixed z-[60] w-56 overflow-hidden p-1.5 text-sm"
+          className={cx(
+            "glass-surface glass-menu fixed z-[60] w-56 overflow-hidden p-1.5 text-sm",
+            menuClosing && "closing",
+          )}
           style={{ left: menu.x, top: menu.y }}
           role="menu"
           onMouseDown={(event) => event.stopPropagation()}
@@ -1797,13 +1823,13 @@ export function FileManager() {
             if (folderMenu) {
               return (
                 <>
-                  <button type="button" role="menuitem" className="glass-option" onClick={() => { setMenu(null); selectFolderAndView(folderMenu.id); }}>
+                  <button type="button" role="menuitem" className="glass-option" onClick={() => { closeMenu(); selectFolderAndView(folderMenu.id); }}>
                     <Folder size={15} className="text-muted" /> Open folder
                   </button>
-                  <button type="button" role="menuitem" className="glass-option" onClick={() => { setMenu(null); askRenameFolder(folderMenu); }}>
+                  <button type="button" role="menuitem" className="glass-option" onClick={() => { closeMenu(); askRenameFolder(folderMenu); }}>
                     <Pencil size={15} className="text-muted" /> Rename folder
                   </button>
-                  <button type="button" role="menuitem" className="glass-option" style={{ color: "var(--danger)" }} onClick={() => { setMenu(null); askDeleteFolder(folderMenu); }}>
+                  <button type="button" role="menuitem" className="glass-option" style={{ color: "var(--danger)" }} onClick={() => { closeMenu(); askDeleteFolder(folderMenu); }}>
                     <Trash2 size={15} /> Delete folder
                   </button>
                 </>
@@ -1818,7 +1844,7 @@ export function FileManager() {
                 className="glass-option"
                 style={danger ? { color: "var(--danger)" } : undefined}
                 onClick={() => {
-                  setMenu(null);
+                  closeMenu();
                   action();
                 }}
               >

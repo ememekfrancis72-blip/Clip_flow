@@ -130,7 +130,7 @@ export function FloatingMenu({
   style?: React.CSSProperties;
   menuRef?: RefObject<HTMLElement | null>;
 }) {
-  const { refs, floatingStyles } = useFloatingMenu({
+  const { refs, floatingStyles, placement: finalPlacement } = useFloatingMenu({
     placement,
     align,
     offsetPx,
@@ -140,6 +140,10 @@ export function FloatingMenu({
     minWidth,
     overflow,
   });
+
+  // The menu can flip or shift while it is open. The final side decides which
+  // way the panel pops out, so the animation always matches the real position.
+  const side = finalPlacement.split("-")[0];
 
   // Wire the caller's ref into Floating UI's reference so positioning
   // tracks the actual trigger element the menu is anchored to.
@@ -181,6 +185,7 @@ export function FloatingMenu({
       ref={setMenuRef}
       className={className}
       style={box}
+      data-side={side}
     >
       {menu ?? children}
     </div>,

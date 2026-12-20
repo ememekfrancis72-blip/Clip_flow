@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { cx } from "./ui";
 import { FloatingMenu } from "./floating-menu";
+import { useMenuPresence } from "./menu-presence";
 
 export type GlassSelectOption = {
   value: string;
@@ -29,8 +30,6 @@ export type GlassMenuItem = {
   selected?: boolean;
 };
 
-const CLOSE_ANIMATION_MS = 200;
-
 /** Widest a menu may get, so long labels stay readable on desktop. */
 const MENU_MAX_WIDTH = 360;
 /** Narrowest a menu may get, so labels do not wrap in a narrow column. */
@@ -38,29 +37,8 @@ const MENU_MIN_WIDTH = 248;
 const MENU_MAX_HEIGHT = 340;
 
 function useGlassMenuState() {
-  const [open, setOpen] = useState(false);
-  const [closing, setClosing] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-
-  const close = useCallback(() => {
-    if (!open || closing) return;
-    setClosing(true);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      setOpen(false);
-      setClosing(false);
-    }, CLOSE_ANIMATION_MS);
-  }, [open, closing]);
-
-  const toggle = useCallback(() => {
-    if (open) close();
-    else setOpen(true);
-  }, [open, close]);
-
-  // A menu that unmounts mid-animation must not leave a timer behind.
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  return { open, closing, toggle, close };
+  const { open, closing, show, hide, toggle } = useMenuPresence();
+  return { open, closing, show, toggle, close: hide };
 }
 
 /**
@@ -173,10 +151,11 @@ export function GlassSelect({
 
   // Move focus to the highlighted option when the popup opens or the highlight changes.
   useEffect(() => {
-    if (!open || !popupRef.current) return;
+    // Do not pull focus into a menu that is on its way out.
+    if (!open || closing || !popupRef.current) return;
     const buttons = popupRef.current.querySelectorAll<HTMLElement>('[role="option"]');
     if (buttons[highlighted]) buttons[highlighted].focus({ preventScroll: true });
-  }, [open, highlighted]);
+  }, [open, closing, highlighted]);
 
   function selectOption(option: GlassSelectOption) {
     if (option.disabled) return;
@@ -322,10 +301,10 @@ export function GlassMenu({
 
   // Move focus to the highlighted item when the menu opens or the highlight changes.
   useEffect(() => {
-    if (!open || !menuRef.current) return;
+    if (!open || closing || !menuRef.current) return;
     const buttons = menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]');
     if (buttons[highlighted]) buttons[highlighted].focus({ preventScroll: true });
-  }, [open, highlighted]);
+  }, [open, closing, highlighted]);
 
   function runItem(item: GlassMenuItem) {
     if (item.disabled) return;

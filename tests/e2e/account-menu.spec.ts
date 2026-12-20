@@ -99,6 +99,22 @@ for (const width of [375, 320]) {
   });
 }
 
+test("account menu plays its reverse motion before it unmounts", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  await openDashboard(page);
+  const menu = await openAccountMenu(page, page.getByTestId("account-menu-button"));
+
+  const opening = await menu.evaluate((node) => getComputedStyle(node).animationName);
+  expect(opening).toBe("menu-pop-in");
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveClass(/closing/);
+  await expect
+    .poll(() => menu.evaluate((node) => getComputedStyle(node).animationName), { timeout: 1_000 })
+    .toBe("menu-pop-out");
+  await expect(page.locator(MENU_SELECTOR)).toHaveCount(0, { timeout: 3_000 });
+});
+
 test("sidebar account menu stays inside a narrow desktop viewport", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   await openDashboard(page);

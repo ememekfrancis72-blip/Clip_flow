@@ -26,6 +26,7 @@ import {
 import { Badge, Logo, cx } from "./ui";
 import { ThemeToggle } from "./theme-toggle";
 import { FloatingMenu } from "./floating-menu";
+import { MENU_CLOSE_MS } from "./menu-presence";
 
 type User = {
   name: string;
@@ -99,6 +100,9 @@ export function DashboardShell({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState<"header" | "sidebar" | null>(null);
+  const [menuClosing, setMenuClosing] = useState(false);
+  const menuCloseTimer = useRef<number | undefined>(undefined);
+  const menuOpenRef = useRef<"header" | "sidebar" | null>(null);
   const headerAccountRef = useRef<HTMLButtonElement>(null);
   const sidebarAccountRef = useRef<HTMLButtonElement>(null);
 
@@ -119,14 +123,46 @@ export function DashboardShell({
   const isActive = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
+  // The account menu stays mounted while it plays its close animation, then
+  // unmounts. Opening again during that time cancels the close.
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+  }, [menuOpen]);
+
+  function openAccountMenu(where: "header" | "sidebar") {
+    window.clearTimeout(menuCloseTimer.current);
+    setMenuClosing(false);
+    setMenuOpen(where);
+  }
+
+  function closeAccountMenu() {
+    if (!menuOpenRef.current || menuClosing) return;
+    setMenuClosing(true);
+    window.clearTimeout(menuCloseTimer.current);
+    menuCloseTimer.current = window.setTimeout(() => {
+      setMenuOpen(null);
+      setMenuClosing(false);
+    }, MENU_CLOSE_MS);
+  }
+
+  function toggleAccountMenu(where: "header" | "sidebar") {
+    if (menuOpenRef.current === where && !menuClosing) closeAccountMenu();
+    else openAccountMenu(where);
+  }
+
+  useEffect(() => () => window.clearTimeout(menuCloseTimer.current), []);
+
   useEffect(() => {
     if (!menuOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Element | null;
-      if (!target?.closest("[data-account-menu]")) setMenuOpen(null);
+      // The panel lives in a portal, so it is checked separately.
+      if (target?.closest('[aria-label="Account menu"]')) return;
+      if (target?.closest("[data-account-menu]")) return;
+      closeAccountMenu();
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(null);
+      if (event.key === "Escape") closeAccountMenu();
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -134,7 +170,10 @@ export function DashboardShell({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [menuOpen]);
+    // closeAccountMenu is recreated each render on purpose: it reads the
+    // latest menu state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOpen, menuClosing]);
 
   useEffect(() => {
     if (!open) return;
@@ -270,7 +309,7 @@ export function DashboardShell({
     <div
       className={cx(
         "glass-surface glass-menu-float overflow-hidden rounded-2xl border border-line/70",
-        menuOpen === "sidebar" && "glass-menu-float-start",
+        menuClosing && "closing",
       )}
       style={{ width: 290, maxWidth: "100%" }}
       onPointerMove={trackGlass}
@@ -282,7 +321,7 @@ export function DashboardShell({
         <Link
           href="/dashboard/credits"
           role="menuitem"
-          onClick={() => setMenuOpen(null)}
+          onClick={() => closeAccountMenu()}
           className="inline-flex items-center gap-2 rounded-lg bg-panel-2 px-3 py-2 text-sm font-semibold text-mist hover:bg-panel-2/80"
         >
           <Sparkles size={14} className="text-violet-soft" /> Add more credits
@@ -329,10 +368,10 @@ export function DashboardShell({
     <div className="relative" data-account-menu>
       <button
         type="button"
-        onClick={() => setMenuOpen((value) => (value === "sidebar" ? null : "sidebar"))}
+        onClick={() => toggleAccountMenu("sidebar")}
         className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-panel-2/50 p-2.5 text-left transition hover:bg-panel-2/80"
         aria-haspopup="menu"
-        aria-expanded={menuOpen === "sidebar"}
+        aria-expanded={menuOpen === "sidebar" && !menuClosing}
         aria-label="Open account menu"
         ref={sidebarAccountRef}
       >
@@ -445,10 +484,10 @@ export function DashboardShell({
             <div className="relative" data-account-menu>
               <button
                 type="button"
-                onClick={() => setMenuOpen((value) => (value === "header" ? null : "header"))}
+                onClick={() => toggleAccountMenu("header")}
                 className="rounded-full ring-offset-2 ring-offset-void transition hover:ring-2 hover:ring-violet-bright/50"
                 aria-haspopup="menu"
-                aria-expanded={menuOpen === "header"}
+                aria-expanded={menuOpen === "header" && !menuClosing}
                 aria-label="Open account menu"
                 data-testid="account-menu-button"
                 ref={headerAccountRef}
