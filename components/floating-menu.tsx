@@ -22,6 +22,13 @@ export type FloatingMenuOptions = Omit<UseFloatingOptions, "placement"> & {
   padding?: number;
   maxWidth?: number | string;
   maxHeight?: number | string;
+  /** Menus at least this wide, so option labels never get squeezed. */
+  minWidth?: number;
+  /**
+   * "auto" lets the wrapper scroll. "hidden" clips the wrapper and expects the
+   * menu panel inside it to scroll on its own (clamped by the flex layout).
+   */
+  overflow?: "auto" | "hidden";
 };
 
 /**
@@ -36,6 +43,8 @@ export function useFloatingMenu({
   padding = 8,
   maxWidth = 320,
   maxHeight = 320,
+  minWidth = 0,
+  overflow = "auto",
   ...rest
 }: FloatingMenuOptions = {}): UseFloatingReturn<ReferenceType> {
   // Floating UI needs the full "side-alignment" placement, otherwise every
@@ -51,17 +60,21 @@ export function useFloatingMenu({
       shift({ padding }),
       size({
         padding,
-        apply({ availableWidth, availableHeight, elements }) {
+        apply({ availableWidth, availableHeight, rects, elements }) {
           const menu = elements.floating;
           if (!menu) return;
           const w = typeof maxWidth === "number" ? maxWidth : (maxWidth ? Number.parseFloat(maxWidth) : 0);
           const h = typeof maxHeight === "number" ? maxHeight : (maxHeight ? Number.parseFloat(maxHeight) : 0);
           const availW = Math.max(0, availableWidth);
           const availH = Math.max(0, availableHeight);
+          // Never narrower than the trigger, and never narrower than the
+          // comfortable minimum width for a label.
+          const wanted = Math.max(rects.reference.width, minWidth);
           Object.assign(menu.style, {
+            minWidth: `${Math.min(wanted, availW)}px`,
             maxWidth: w ? `${Math.min(w, availW)}px` : `${availW}px`,
             maxHeight: h ? `${Math.min(h, availH)}px` : `${availH}px`,
-            overflow: "auto",
+            overflow,
             boxSizing: "border-box",
           });
         },
@@ -93,6 +106,8 @@ export function FloatingMenu({
   padding = 8,
   maxWidth = 320,
   maxHeight = 320,
+  minWidth = 0,
+  overflow = "auto",
   zIndex = 70,
   className,
   children,
@@ -107,6 +122,8 @@ export function FloatingMenu({
   padding?: number;
   maxWidth?: number | string;
   maxHeight?: number | string;
+  minWidth?: number;
+  overflow?: "auto" | "hidden";
   zIndex?: number;
   className?: string;
   children?: ReactNode;
@@ -120,6 +137,8 @@ export function FloatingMenu({
     padding,
     maxWidth,
     maxHeight,
+    minWidth,
+    overflow,
   });
 
   // Wire the caller's ref into Floating UI's reference so positioning
@@ -133,7 +152,6 @@ export function FloatingMenu({
   const setMenuRef = (node: HTMLElement | null) => {
     refs.setFloating(node);
     if (menuRef && typeof (menuRef as { current: HTMLElement | null }).current !== "undefined") {
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       (menuRef as { current: HTMLElement | null }).current = node;
     }
   };
@@ -144,7 +162,10 @@ export function FloatingMenu({
     zIndex,
     // The menu is a normal-flow child of this box, so the box always has the
     // menu's real size. flip/shift/size need that size to keep it on screen.
-    display: "block",
+    // A column flex layout lets a scrolling panel inside the box take the
+    // remaining height instead of growing past the max height.
+    display: "flex",
+    flexDirection: "column",
     ...(style ?? {}),
   };
 

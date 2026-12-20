@@ -192,8 +192,8 @@ export function ClipStudio({
 
   // Load once on mount. The async loader owns its state writes.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Tell the user truthfully whether real tracking data exists for auto modes.

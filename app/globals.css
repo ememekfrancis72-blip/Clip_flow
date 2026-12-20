@@ -631,33 +631,99 @@ input, textarea, select, button { font: inherit; }
   transform-origin: top left;
 }
 
-/* Option row shared by menus, listboxes and popovers. */
+/* Menus and popovers carry real content over other content, so they sit on a
+   solid base. The gradient, hairline border, inner highlight and shadow keep
+   the Liquid Glass look without letting the page show through the labels. */
+.glass-menu,
+.glass-menu-float,
+.glass-popover,
+.glass-select-popup {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.05)),
+    var(--panel);
+}
+
+[data-theme="light"] .glass-menu,
+[data-theme="light"] .glass-menu-float,
+[data-theme="light"] .glass-popover,
+[data-theme="light"] .glass-select-popup {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.88) 45%, rgba(247, 244, 253, 0.92)),
+    var(--panel);
+}
+
+@keyframes glass-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes glass-popover-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* Popover panel placed by the FloatingMenu portal. The portal wrapper owns
+   the position and the max size; this panel draws the glass, scrolls on its
+   own and animates. Flex layout inside the wrapper keeps the panel inside
+   the clamped height, so long menus scroll instead of overflowing. */
+.glass-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 100%;
+  padding: 0.3rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  transform-origin: top center;
+  animation: glass-popover-in var(--glass-duration) var(--glass-easing) both;
+}
+.glass-popover.closing {
+  animation: glass-popover-out var(--glass-duration) var(--glass-easing) both;
+  pointer-events: none;
+}
+
+/* Option row shared by every menu, listbox and popover: fixed icon slot,
+   one label, optional status pill, selection tick. */
 .glass-option {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.6rem;
   width: 100%;
-  padding: 0.5rem 0.65rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.55rem;
   border: 1px solid transparent;
   border-radius: var(--glass-radius-sm);
   background: transparent;
   color: var(--mist);
   font-size: 0.875rem;
-  line-height: 1.35;
+  font-weight: 500;
+  line-height: 1.3;
   text-align: left;
   cursor: pointer;
   transition:
     background var(--glass-duration) var(--glass-easing),
     border-color var(--glass-duration) var(--glass-easing),
-    color var(--glass-duration) var(--glass-easing),
-    transform var(--glass-duration) var(--glass-easing);
+    color var(--glass-duration) var(--glass-easing);
 }
 .glass-option:hover:not(:disabled) {
   background: var(--glass-hover-bg);
-}
-.glass-option[aria-disabled='true']:hover,
-.glass-option[aria-disabled='true']:focus-visible {
-  background: transparent;
+  border-color: color-mix(in oklab, white 10%, transparent);
 }
 .glass-option:focus-visible {
   outline: none;
@@ -669,10 +735,74 @@ input, textarea, select, button { font: inherit; }
   border-color: var(--glass-selected-border);
   color: var(--mist);
 }
+/* Unavailable options stay readable: a soft tint and a blocked cursor, not
+   washed-out text. */
 .glass-option:disabled,
 .glass-option[aria-disabled='true'] {
-  opacity: 0.45;
+  color: color-mix(in oklab, var(--mist) 68%, transparent);
+  background: transparent;
   cursor: not-allowed;
+}
+.glass-option:disabled:hover,
+.glass-option[aria-disabled='true']:hover,
+.glass-option[aria-disabled='true']:focus-visible {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Fixed-width icon slot, so every label starts at the same x position. */
+.glass-option-icon {
+  display: inline-flex;
+  flex: 0 0 1.125rem;
+  align-items: center;
+  justify-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--violet-soft);
+}
+.glass-option-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.glass-option:disabled .glass-option-icon {
+  opacity: 0.6;
+}
+.glass-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.glass-option-badge {
+  flex: 0 0 auto;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid color-mix(in oklab, white 16%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--panel-2) 65%, transparent);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.glass-option-check {
+  display: inline-flex;
+  flex: 0 0 1rem;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  color: var(--violet-soft);
+}
+
+/* Trigger label never pushes the chevron out of the field. */
+.glass-trigger-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 /* Trigger for custom selects and menu buttons. */
@@ -764,6 +894,10 @@ input, textarea, select, button { font: inherit; }
 @media (max-width: 640px) {
   .glass-option {
     min-height: 44px;
+    font-size: 0.9375rem;
+  }
+  .glass-popover {
+    padding: 0.25rem;
   }
   .glass-select-popup,
   .glass-menu {
@@ -780,6 +914,7 @@ input, textarea, select, button { font: inherit; }
   .glass-menu,
   .glass-menu-float,
   .glass-select-popup,
+  .glass-popover,
   .glass-option,
   .glass-trigger {
     animation: none !important;

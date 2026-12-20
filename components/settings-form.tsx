@@ -179,7 +179,8 @@ export function SettingsForm({
               value={form.defaultCaption}
               options={["clean", "bold", "minimal", "podcast", "highlight", "social"].map((preset) => ({
                 value: preset,
-                label: `${preset.charAt(0).toUpperCase() + preset.slice(1)}${user.plan !== "pro" && ["podcast", "highlight", "social"].includes(preset) ? " (Pro)" : ""}`,
+                label: preset.charAt(0).toUpperCase() + preset.slice(1),
+                badge: user.plan !== "pro" && ["podcast", "highlight", "social"].includes(preset) ? "Pro" : undefined,
                 disabled: user.plan !== "pro" && ["podcast", "highlight", "social"].includes(preset),
               }))}
               onChange={(value) => update("defaultCaption", value)}
@@ -192,7 +193,12 @@ export function SettingsForm({
               value={String(form.defaultResolution)}
               options={[
                 { value: "720", label: "720p" },
-                { value: "1080", label: `1080p ${user.plan !== "pro" ? "(Pro)" : ""}`, disabled: user.plan !== "pro" },
+                {
+                  value: "1080",
+                  label: "1080p",
+                  badge: user.plan !== "pro" ? "Pro" : undefined,
+                  disabled: user.plan !== "pro",
+                },
               ]}
               onChange={(value) => update("defaultResolution", Number(value))}
             />

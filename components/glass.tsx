@@ -1,14 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { cx } from "./ui";
+import { FloatingMenu } from "./floating-menu";
 
 export type GlassSelectOption = {
   value: string;
   label: string;
+  /**
+   * Only for a critical warning or an important decision. Ordinary feature
+   * explanations do not belong inside a menu.
+   */
   description?: string;
   icon?: ReactNode;
+  /** Short status pill on the right edge, for example "Soon". */
+  badge?: string;
   disabled?: boolean;
 };
 
@@ -16,12 +23,19 @@ export type GlassMenuItem = {
   key: string | number;
   label: ReactNode;
   icon?: ReactNode;
+  badge?: string;
   onSelect?: () => void;
   disabled?: boolean;
   selected?: boolean;
 };
 
 const CLOSE_ANIMATION_MS = 200;
+
+/** Widest a menu may get, so long labels stay readable on desktop. */
+const MENU_MAX_WIDTH = 360;
+/** Narrowest a menu may get, so labels do not wrap in a narrow column. */
+const MENU_MIN_WIDTH = 248;
+const MENU_MAX_HEIGHT = 340;
 
 function useGlassMenuState() {
   const [open, setOpen] = useState(false);
@@ -43,7 +57,64 @@ function useGlassMenuState() {
     else setOpen(true);
   }, [open, close]);
 
+  // A menu that unmounts mid-animation must not leave a timer behind.
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
   return { open, closing, toggle, close };
+}
+
+/**
+ * One option row: fixed-width icon slot, the label, then an optional status
+ * pill and the selection tick. Every menu in the app uses this row so the
+ * options line up the same way everywhere.
+ */
+function OptionRow({
+  icon,
+  showIconSlot,
+  label,
+  badge,
+  selected,
+  disabled,
+  onClick,
+  onMouseEnter,
+  tabIndex,
+  role,
+}: {
+  icon?: ReactNode;
+  showIconSlot: boolean;
+  label: ReactNode;
+  badge?: string;
+  selected: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  onMouseEnter?: () => void;
+  tabIndex: number;
+  role: string;
+}) {
+  return (
+    <button
+      type="button"
+      role={role}
+      aria-selected={selected}
+      aria-disabled={disabled}
+      disabled={disabled}
+      tabIndex={tabIndex}
+      className="glass-option"
+      onClick={onClick}
+      onMouseEnter={onMouseEnter}
+    >
+      {showIconSlot && (
+        <span className="glass-option-icon" aria-hidden>
+          {icon}
+        </span>
+      )}
+      <span className="glass-option-label">{label}</span>
+      {badge && <span className="glass-option-badge">{badge}</span>}
+      <span className="glass-option-check" aria-hidden>
+        {selected && <Check size={14} strokeWidth={2.5} />}
+      </span>
+    </button>
+  );
 }
 
 export function GlassSelect({
@@ -69,17 +140,22 @@ export function GlassSelect({
 }) {
   const { open, closing, toggle, close } = useGlassMenuState();
   const [highlighted, setHighlighted] = useState(0);
-  const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
 
   const selectedIndex = options.findIndex((option) => option.value === value);
   const activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
+  const showIconSlot = options.some((option) => Boolean(option.icon));
 
-  // Close on outside pointer down.
+  // Close on outside pointer down. The popup lives in a portal, so it is
+  // checked separately from the trigger.
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close();
+      const target = event.target as Node;
+      if (triggerRef.current?.parentElement?.contains(target)) return;
+      if (popupRef.current?.contains(target)) return;
+      close();
     }
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
@@ -99,7 +175,7 @@ export function GlassSelect({
   useEffect(() => {
     if (!open || !popupRef.current) return;
     const buttons = popupRef.current.querySelectorAll<HTMLElement>('[role="option"]');
-    if (buttons[highlighted]) buttons[highlighted].focus();
+    if (buttons[highlighted]) buttons[highlighted].focus({ preventScroll: true });
   }, [open, highlighted]);
 
   function selectOption(option: GlassSelectOption) {
@@ -141,11 +217,12 @@ export function GlassSelect({
   const selectedLabel = options.find((option) => option.value === value)?.label ?? placeholder ?? "";
 
   return (
-    <span ref={rootRef} className="relative inline-block">
+    <span className="relative inline-block w-full">
       <button
+        ref={triggerRef}
         type="button"
         id={id}
-        className={cx("glass-trigger", className)}
+        className={cx("glass-trigger", "w-full", className)}
         onClick={toggle}
         onKeyDown={onTriggerKeyDown}
         disabled={disabled}
@@ -153,61 +230,49 @@ export function GlassSelect({
         aria-expanded={open}
         aria-label={ariaLabel}
       >
-        <span className="truncate">{selectedLabel}</span>
+        <span className="glass-trigger-label">{selectedLabel}</span>
         <ChevronDown size={14} className="shrink-0" aria-hidden />
       </button>
       {(open || closing) && (
-        <div
-          ref={popupRef}
-          role="listbox"
-          tabIndex={-1}
-          aria-label={ariaLabel}
-          className={cx("glass-surface", "glass-select-popup", align === "end" && "glass-menu-end")}
-          onKeyDown={onPopupKeyDown}
+        <FloatingMenu
+          reference={triggerRef}
+          placement="bottom"
+          align={align}
+          maxWidth={MENU_MAX_WIDTH}
+          maxHeight={MENU_MAX_HEIGHT}
+          minWidth={MENU_MIN_WIDTH}
+          overflow="hidden"
+          zIndex={80}
         >
-          {options.map((option, index) => {
-            const isSelected = option.value === value;
-            const rich = !!(option.description || option.icon);
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                aria-disabled={option.disabled}
-                tabIndex={index === highlighted ? 0 : -1}
-                className={cx("glass-option", rich && "items-start")}
-                onClick={() => selectOption(option)}
-                onMouseEnter={() => setHighlighted(index)}
-              >
-                {rich ? (
-                  <>
-                    <span
-                      aria-hidden
-                      className={cx(
-                        "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                        isSelected
-                          ? "border-violet-soft bg-violet-soft/30"
-                          : "border-white/25 bg-white/5"
-                      )}
-                    >
-                      {isSelected && <span className="h-2 w-2 rounded-full bg-violet-soft" />}
-                    </span>
-                    {option.icon && <span className="shrink-0 text-base leading-none" aria-hidden>{option.icon}</span>}
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-medium">{option.label}</span>
-                      {option.description && (
-                        <span className="block text-xs text-muted leading-snug">{option.description}</span>
-                      )}
-                    </span>
-                  </>
-                ) : (
-                  option.label
-                )}
-              </button>
-            );
-          })}
-        </div>
+          <div
+            ref={popupRef}
+            role="listbox"
+            tabIndex={-1}
+            aria-label={ariaLabel}
+            className={cx("glass-surface", "glass-popover", closing && "closing")}
+            onKeyDown={onPopupKeyDown}
+          >
+            {options.map((option, index) => {
+              const isSelected = option.value === value;
+              return (
+                <OptionRow
+                  key={option.value}
+                  role="option"
+                  icon={option.icon}
+                  showIconSlot={showIconSlot}
+                  label={option.label}
+                  badge={option.badge}
+                  selected={isSelected}
+                  disabled={option.disabled}
+                  tabIndex={index === highlighted ? 0 : -1}
+                  onClick={() => selectOption(option)}
+                  onMouseEnter={() => setHighlighted(index)}
+                />
+              );
+            })}
+            {options.length === 0 && <p className="px-2 py-2 text-xs text-muted">No options</p>}
+          </div>
+        </FloatingMenu>
       )}
     </span>
   );
@@ -228,14 +293,18 @@ export function GlassMenu({
 }) {
   const { open, closing, toggle, close } = useGlassMenuState();
   const [highlighted, setHighlighted] = useState(0);
-  const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const showIconSlot = items.some((item) => Boolean(item.icon));
 
-  // Close on outside pointer down.
+  // Close on outside pointer down, ignoring the portalled menu itself.
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close();
+      const target = event.target as Node;
+      if (triggerRef.current?.parentElement?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      close();
     }
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
@@ -255,7 +324,7 @@ export function GlassMenu({
   useEffect(() => {
     if (!open || !menuRef.current) return;
     const buttons = menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]');
-    if (buttons[highlighted]) buttons[highlighted].focus();
+    if (buttons[highlighted]) buttons[highlighted].focus({ preventScroll: true });
   }, [open, highlighted]);
 
   function runItem(item: GlassMenuItem) {
@@ -288,7 +357,9 @@ export function GlassMenu({
   const firstLabel = items[0]?.label;
 
   return (
-    <span ref={rootRef} className="relative inline-block">
+    // The reference for the menu is the wrapper, so a caller-supplied trigger
+    // works as well as the built-in button.
+    <span ref={triggerRef} className="relative inline-block">
       {trigger ?? (
         <button
           type="button"
@@ -297,35 +368,45 @@ export function GlassMenu({
           aria-haspopup="menu"
           aria-expanded={open}
         >
-          <span className="truncate">{firstLabel}</span>
+          <span className="glass-trigger-label">{firstLabel}</span>
           <ChevronDown size={14} className="shrink-0" aria-hidden />
         </button>
       )}
       {(open || closing) && (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={ariaLabel}
-          className={cx("glass-surface", "glass-menu", align === "end" && "glass-menu-end", className)}
-          onKeyDown={onMenuKeyDown}
+        <FloatingMenu
+          reference={triggerRef}
+          placement="bottom"
+          align={align}
+          maxWidth={MENU_MAX_WIDTH}
+          maxHeight={MENU_MAX_HEIGHT}
+          minWidth={MENU_MIN_WIDTH}
+          overflow="hidden"
+          zIndex={80}
         >
-          {items.map((item, index) => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              aria-disabled={item.disabled}
-              aria-selected={item.selected}
-              tabIndex={index === highlighted ? 0 : -1}
-              className={cx("glass-option")}
-              onClick={() => runItem(item)}
-              onMouseEnter={() => setHighlighted(index)}
-            >
-              {item.icon}
-              <span className="truncate">{item.label}</span>
-            </button>
-          ))}
-        </div>
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={ariaLabel}
+            className={cx("glass-surface", "glass-popover", closing && "closing", className)}
+            onKeyDown={onMenuKeyDown}
+          >
+            {items.map((item, index) => (
+              <OptionRow
+                key={item.key}
+                role="menuitem"
+                icon={item.icon}
+                showIconSlot={showIconSlot}
+                label={item.label}
+                badge={item.badge}
+                selected={Boolean(item.selected)}
+                disabled={item.disabled}
+                tabIndex={index === highlighted ? 0 : -1}
+                onClick={() => runItem(item)}
+                onMouseEnter={() => setHighlighted(index)}
+              />
+            ))}
+          </div>
+        </FloatingMenu>
       )}
     </span>
   );

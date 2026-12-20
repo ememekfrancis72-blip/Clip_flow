@@ -2,19 +2,25 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  AudioWaveform,
   Captions,
   ChevronDown,
   Cloud,
   CloudUpload,
   FileVideo,
+  Film,
   Info,
+  Languages,
   Link2,
   Loader2,
+  Mic,
+  Scan,
   Scissors,
+  Share2,
   Sparkles,
   Upload,
   X,
@@ -71,20 +77,21 @@ const CLIP_DURATIONS = [
 type Recipe = {
   id: string;
   name: string;
-  description: string;
-  icon: string;
+  icon: ReactNode;
   available: boolean;
 };
 
+// One Lucide icon per recipe. No emoji: the menu row needs a real interface
+// icon with the same stroke weight as the rest of the app.
 const RECIPES: Recipe[] = [
-  { id: "clip-long", name: "Clip long video", description: "Find engaging moments and create multiple short clips.", icon: "✂️", available: true },
-  { id: "auto-edit", name: "Auto-edit talking videos", description: "Detect useful speech segments and automatically edit them.", icon: "🎙️", available: true },
-  { id: "captions", name: "Add captions", description: "Generate and style subtitles for an existing video.", icon: "💬", available: true },
-  { id: "reframe", name: "Reframe", description: "Reframe video into supported aspect ratios.", icon: "📐", available: true },
-  { id: "social", name: "Social edits", description: "Prepare video content for supported social media formats.", icon: "📱", available: true },
-  { id: "broll", name: "AI B-roll", description: "Add relevant supporting footage.", icon: "🎞️", available: false },
-  { id: "cleanup", name: "Clean up recording", description: "Remove silences and filler words where supported.", icon: "🧹", available: true },
-  { id: "translate", name: "Translate & dub", description: "Translate speech and generate dubbed audio.", icon: "🌐", available: false },
+  { id: "clip-long", name: "Clip long video", icon: <Scissors />, available: true },
+  { id: "auto-edit", name: "Auto-edit talking videos", icon: <Mic />, available: true },
+  { id: "captions", name: "Add captions", icon: <Captions />, available: true },
+  { id: "reframe", name: "Reframe", icon: <Scan />, available: true },
+  { id: "social", name: "Social edits", icon: <Share2 />, available: true },
+  { id: "broll", name: "AI B-roll", icon: <Film />, available: false },
+  { id: "cleanup", name: "Clean up recording", icon: <AudioWaveform />, available: true },
+  { id: "translate", name: "Translate & dub", icon: <Languages />, available: false },
 ];
 
 type ImportTab = "link" | "cloud" | "upload";
@@ -669,9 +676,9 @@ export function UploadStudio({ providers, plan, maxUploadMb, credits, initialUrl
             disabled={busy}
             options={RECIPES.map((r) => ({
               value: r.id,
-              label: r.available ? r.name : `${r.name} (coming soon)`,
-              description: r.description,
+              label: r.name,
               icon: r.icon,
+              badge: r.available ? undefined : "Soon",
               disabled: !r.available,
             }))}
             onChange={(value) => applyRecipe(value)}

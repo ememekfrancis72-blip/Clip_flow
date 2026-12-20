@@ -8,13 +8,17 @@ import {
   ArrowLeft,
   Captions,
   Download,
+  Focus,
   Loader2,
+  Move,
   Music,
   RotateCcw,
   Save,
+  ScanFace,
   Settings2,
   Sparkles,
   Type,
+  Users,
   Volume2,
   Mic,
   Trash2,
@@ -218,7 +222,6 @@ export function ClipEditor({
   const [reframeCost, setReframeCost] = useState<number | null>(null);
   const [reframeAvailable, setReframeAvailable] = useState(0);
   const [reframeConfirmOpen, setReframeConfirmOpen] = useState(false);
-  const [reframeModeOpen, setReframeModeOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [previewTime, setPreviewTime] = useState(0);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -366,9 +369,7 @@ export function ClipEditor({
   }, [clipId, composeKey, rawAvailable, settings, trackedMode]);
 
   useEffect(() => {
-    // Initial fetch: state updates happen after the awaited request resolves,
-    // so this does not cause the cascading render the rule guards against.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // Initial fetch: state updates happen after the awaited request resolves.
     void load();
     void loadReframe();
     return () => {
@@ -990,67 +991,17 @@ export function ClipEditor({
                     <span className="text-[0.65rem] text-muted">Server-side face + person tracking</span>
                   </div>
                   <Field label="Reframing mode">
-                    <div className="relative">
-                      <button
-                        type="button"
-                        className="select flex items-center justify-between gap-2 text-left"
-                        onClick={() => setReframeModeOpen((v) => !v)}
-                        aria-haspopup="listbox"
-                        aria-expanded={reframeModeOpen}
-                      >
-                        <span>
-                          {
-                            (
-                              {
-                                manual: "Manual position",
-                                center: "Centre crop",
-                                auto: "Auto face tracking",
-                                speaker: "Active speaker",
-                                multi: "Multi-person",
-                              } as Record<string, string>
-                            )[settings.reframeMode] ?? settings.reframeMode
-                          }
-                        </span>
-                        <span className="text-muted">{reframeModeOpen ? "▴" : "▾"}</span>
-                      </button>
-                      {reframeModeOpen && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-40"
-                            onClick={() => setReframeModeOpen(false)}
-                          />
-                          <div
-                            role="listbox"
-                            className="glass-surface glass-select-popup z-50 max-h-60"
-                          >
-                            {(
-                              [
-                                ["manual", "Manual position"],
-                                ["center", "Centre crop"],
-                                ["auto", "Auto face tracking"],
-                                ["speaker", "Active speaker"],
-                                ["multi", "Multi-person"],
-                              ] as [string, string][]
-                            ).map(([value, label]) => (
-                              <button
-                                key={value}
-                                type="button"
-                                role="option"
-                                aria-selected={settings.reframeMode === value}
-                                className="glass-option justify-between"
-                                onClick={() => {
-                                  update("reframeMode", value);
-                                  setReframeModeOpen(false);
-                                }}
-                              >
-                                <span>{label}</span>
-                                {settings.reframeMode === value && <span className="text-violet-300">✓</span>}
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </div>
+                    <GlassSelect
+                      value={settings.reframeMode}
+                      options={[
+                        { value: "manual", label: "Manual position", icon: <Move /> },
+                        { value: "center", label: "Centre crop", icon: <Focus /> },
+                        { value: "auto", label: "Auto face tracking", icon: <ScanFace /> },
+                        { value: "speaker", label: "Active speaker", icon: <Mic /> },
+                        { value: "multi", label: "Multi-person", icon: <Users /> },
+                      ]}
+                      onChange={(value) => update("reframeMode", value)}
+                    />
                   </Field>
                   {trackedMode && (
                     <>
