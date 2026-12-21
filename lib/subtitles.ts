@@ -289,11 +289,16 @@ export type AssOptions = {
   primaryColor?: string;
   highlightColor?: string;
   captionText?: string;
+  /** Family actually installed on the render host; overrides the preset font. */
+  fontFamily?: string;
 };
 
 /** Builds an ASS subtitle file with word-level active-word highlighting. */
 export function buildAss(opts: AssOptions): string {
   const style = getPreset(opts.preset);
+  // Use the resolved family so a font that is not installed falls back to one
+  // that is, instead of relying on libass substitution.
+  const fontFamily = (opts.fontFamily ?? "").trim() || style.font;
   const primary = hexToAss(opts.primaryColor || style.primary);
   const highlight = hexToAss(opts.highlightColor || style.highlight);
   const outline = hexToAss(style.outline);
@@ -330,7 +335,7 @@ YCbCr Matrix: TV.709
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,${style.font},${fontSize},${primary},${primary},${outline},${back},${style.bold ? -1 : 0},0,0,0,100,100,0.4,0,${style.box ? 3 : 1},${style.outlineWidth},${style.shadow},${alignment},${Math.round(opts.width * 0.08)},${Math.round(opts.width * 0.08)},${margin},1
+Style: Cap,${fontFamily},${fontSize},${primary},${primary},${outline},${back},${style.bold ? -1 : 0},0,0,0,100,100,0.4,0,${style.box ? 3 : 1},${style.outlineWidth},${style.shadow},${alignment},${Math.round(opts.width * 0.08)},${Math.round(opts.width * 0.08)},${margin},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

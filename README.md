@@ -36,9 +36,11 @@ and composer on sample videos if `REFRAME_TEST_VIDEOS` (default `/tmp/cf_samples
 IoT sample clips. Without those clips the real-engine part prints SKIP and exits 0.
 
 Requirements: Node 20.11+ (developed on Node 24), ~700 MB disk for dependencies + binaries.
-No system FFmpeg or root access needed — the static binaries come from npm, and the caption fonts
-ship in `node_modules/dejavu-fonts-ttf` (point `CAPTION_FONTS_DIR` elsewhere if you prefer). A host
-with no fonts renders clips with no captions, so the render step fails loudly instead.
+No system FFmpeg or root access needed — the static binaries come from npm. Caption fonts are
+discovered in this order: `CAPTION_FONTS_DIR`, then `node_modules/dejavu-fonts-ttf/ttf`, then the
+system DejaVu directory (`/usr/share/fonts/truetype/dejavu` on the production image, which installs
+`fonts-dejavu-core` and `fonts-dejavu-extra`). A host with no fonts renders the clip without burned-in
+captions and records a warning, so the export still completes.
 
 A server-side `.env.local` enables AI and payments:
 

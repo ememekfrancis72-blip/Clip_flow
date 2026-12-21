@@ -15,11 +15,13 @@ ENV NODE_ENV=production \
     PORT=3002 \
     HOSTNAME=0.0.0.0 \
     FACE_MODEL_PATH=/app/models/face_detection_yunet.onnx \
-    PERSON_MODEL_PATH=/app/models/person_detection_mediapipe_2023mar.onnx
+    PERSON_MODEL_PATH=/app/models/person_detection_mediapipe_2023mar.onnx \
+    CAPTION_FONTS_DIR=/usr/share/fonts/truetype/dejavu
 # System ffmpeg/ffprobe + Python runtime for Smart Reframe face/person tracking.
 # No OpenCV is needed: inference runs on onnxruntime, numpy and Pillow.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates python3 python3-pip \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates fontconfig fonts-dejavu-core fonts-dejavu-extra python3 python3-pip \
+ && fc-cache -f \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/requirements-face.txt ./requirements-face.txt

@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { getRole } from "@/lib/entitlements";
 import { fail, json } from "@/lib/api";
+import { renderPreflight } from "@/lib/ffmpeg";
 
 /**
  * Worker health snapshot: who is alive, queue depth, active jobs and memory.
@@ -39,8 +40,11 @@ export async function GET(req: Request) {
   const current = db
     .prepare("SELECT id, type, stage, progress, detail, attempts, worker_id, heartbeat_at FROM processing_jobs WHERE status = 'processing' ORDER BY updated_at DESC LIMIT 20")
     .all();
+  // Rendering dependencies must be visible before a user submits a video.
+  const render = renderPreflight();
   return json({
     now: new Date().toISOString(),
+    render: { ok: render.ok, issues: render.issues, ffmpeg: render.ffmpeg, fontsDir: render.fonts.dir, fontsSource: render.fonts.source },
     workers: workers.map((w) => ({ ...w, alive: Boolean(w.last_seen_at && Date.now() - new Date(String(w.last_seen_at)).getTime() < 120_000) })),
     queue: Object.fromEntries(queue.map((r) => [r.status, Number(r.count)])),
     oldestQueued: oldest,

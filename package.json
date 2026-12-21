@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "lint:fix": "eslint --fix app components",
     "preview": "npx playwright test --project=chromium --reporter=line --shard=1/2",
-    "test": "npx playwright test --reporter=line"
+    "test": "npx playwright test --reporter=line",
+    "test:nca": "npx --yes esbuild@0.28.2 tests/nca/nca.test.mjs --bundle --platform=node --format=esm --outfile=/tmp/nca_test.mjs --log-level=warning && node /tmp/nca_test.mjs",
+    "test:render": "npx --yes esbuild@0.28.2 tests/render/captions.test.mjs --bundle --platform=node --format=esm --outfile=/tmp/render_captions_test.mjs --log-level=warning && node /tmp/render_captions_test.mjs"
   },
   "dependencies": {
     "@floating-ui/react-dom": "2.1.10",

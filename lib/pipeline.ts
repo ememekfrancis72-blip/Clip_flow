@@ -20,6 +20,7 @@ import {
   outputSize,
   probe,
   renderClip,
+  resolveCaptionFontFamily,
   type AudioAnalysis,
   type MediaInfo,
 } from "./ffmpeg";
@@ -223,7 +224,7 @@ export type RenderClipRowOptions = {
 export async function renderClipRow(
   clipId: string,
   opts: RenderClipRowOptions = {},
-): Promise<{ videoKey: string; thumbnailKey: string }> {
+): Promise<{ videoKey: string; thumbnailKey: string; warnings: string[] }> {
   const clip = getClip(clipId);
   if (!clip) throw new Error("Clip not found.");
   const project = getProject(clip.project_id);
@@ -268,6 +269,7 @@ export async function renderClipRow(
     primaryColor: settings.captionColor,
     highlightColor: settings.highlightColor,
     captionText: settings.captionText,
+    fontFamily: resolveCaptionFontFamily(getPreset(settings.captionPreset ?? "bold").font).family,
   };
   const assPath = workPath(clip.id, `captions-${Date.now()}.ass`);
   fs.writeFileSync(assPath, buildAss(captionOpts), "utf8");
@@ -278,7 +280,7 @@ export async function renderClipRow(
       : undefined;
 
   const tmpOutput = workPath(clip.id, `render-${Date.now()}.mp4`);
-  await renderClip({
+  const render = await renderClip({
     input: source,
     output: tmpOutput,
     start,
@@ -340,7 +342,7 @@ export async function renderClipRow(
     }
   }
 
-  return { videoKey, thumbnailKey };
+  return { videoKey, thumbnailKey, warnings: render.warnings };
 }
 
 function fmtMb(bytes: number) {
@@ -799,6 +801,7 @@ export async function processProjectJob(jobId: string) {
     let rendered = 0;
     let failed = 0;
     let lastError = "";
+    const renderWarnings = new Set<string>();
     let capturedCredits = 0;
     const total = detection.candidates.length;
     const words = wordsForPayload(transcript);
@@ -840,7 +843,7 @@ export async function processProjectJob(jobId: string) {
       const span = 35;
       ctx.checkCancel();
       try {
-        await renderClipRow(clipId, {
+        const result = await renderClipRow(clipId, {
           info,
           transcript,
           words,
@@ -849,6 +852,7 @@ export async function processProjectJob(jobId: string) {
             ctx.stage("rendering", base + (span * (index + fraction)) / total, `Rendering clip ${index + 1} of ${total}`, null);
           },
         });
+        for (const warning of result.warnings) renderWarnings.add(warning);
         rendered += 1;
         capturedCredits += clipCosts[index] ?? 0;
       } catch (error) {
@@ -874,9 +878,12 @@ export async function processProjectJob(jobId: string) {
 
     cleanupWork(project.id);
     jobUpdate(jobId, { stage: "completed", progress: 100, status: "completed", detail: null, eta_seconds: null });
+    const notes = [...renderWarnings].join(" ");
     projectUpdate(project.id, {
       status: "completed",
-      error_message: failed ? `${failed} clip(s) could not be rendered: ${lastError}` : null,
+      error_message: [failed ? `${failed} clip(s) could not be rendered: ${lastError}` : "", notes]
+        .filter(Boolean)
+        .join(" ") || null,
     });
     return { clips: rendered, engine: detection.engine, fallbackReason: detection.fallbackReason };
   } catch (error) {

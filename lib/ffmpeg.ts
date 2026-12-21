@@ -16,15 +16,107 @@ export function ffmpegPath(): string {
 /**
  * Caption fonts. libass needs a real font directory, and slim container images
  * ship no system fonts at all (without one it renders video with no captions
- * and no error). The DejaVu files are installed as a dependency, so this works
- * on any host; CAPTION_FONTS_DIR overrides it.
+ * and no error). Discovery is ordered and every candidate is validated: a
+ * directory only counts if it holds real font files. The production image
+ * installs the Debian DejaVu packages, so `/usr/share/fonts/truetype/dejavu`
+ * is the normal hit; CAPTION_FONTS_DIR overrides it, and the npm package path
+ * still works for hosts that ship fonts that way.
  */
-const localFonts = path.resolve("node_modules/dejavu-fonts-ttf/ttf");
+export const DEFAULT_CAPTION_FONT = "DejaVu Sans";
+
+const FONT_FILE = /\.(ttf|otf|ttc)$/i;
+const bundledFonts = path.resolve("node_modules/dejavu-fonts-ttf/ttf");
+const systemFontDirs = [
+  "/usr/share/fonts/truetype/dejavu",
+  "/usr/share/fonts/dejavu",
+  "/usr/share/fonts/TTF",
+  "/usr/share/fonts/truetype",
+  "/usr/local/share/fonts",
+  "/usr/share/fonts",
+  "/Library/Fonts",
+  "/System/Library/Fonts",
+  "C:\\Windows\\Fonts",
+];
+
+export type CaptionFontSource = "env" | "bundled" | "system" | "none";
+
+export type CaptionFontStatus = {
+  /** Directory passed to libass as `fontsdir`, or null when no fonts exist. */
+  dir: string | null;
+  source: CaptionFontSource;
+  /** Font file names found in that directory. */
+  files: string[];
+  /** Present only when no usable font directory exists. */
+  warning?: string;
+};
+
+function fontFilesIn(dir: string): string[] {
+  try {
+    if (!fs.statSync(dir).isDirectory()) return [];
+    return fs.readdirSync(dir).filter((name) => FONT_FILE.test(name));
+  } catch {
+    return [];
+  }
+}
+
+/** Finds the caption font directory and reports where it came from. */
+export function captionFontStatus(): CaptionFontStatus {
+  const candidates: Array<[CaptionFontSource, string | undefined]> = [];
+  if (process.env.CAPTION_FONTS_DIR) candidates.push(["env", process.env.CAPTION_FONTS_DIR]);
+  candidates.push(["bundled", bundledFonts]);
+  for (const dir of systemFontDirs) candidates.push(["system", dir]);
+  for (const [source, dir] of candidates) {
+    if (!dir) continue;
+    const files = fontFilesIn(dir);
+    if (files.length) return { dir, source, files };
+  }
+  const configured = process.env.CAPTION_FONTS_DIR;
+  return {
+    dir: null,
+    source: "none",
+    files: [],
+    warning: configured
+      ? `CAPTION_FONTS_DIR is set to ${configured} but it holds no .ttf/.otf files, and no system DejaVu fonts were found.`
+      : "No caption fonts were found: CAPTION_FONTS_DIR is unset, node_modules/dejavu-fonts-ttf is missing and the system has no DejaVu fonts.",
+  };
+}
 
 export function fontsDir(): string | null {
-  const fromEnv = process.env.CAPTION_FONTS_DIR;
-  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
-  return fs.existsSync(localFonts) ? localFonts : null;
+  return captionFontStatus().dir;
+}
+
+/**
+ * Picks a family that the discovered font directory can actually draw. When a
+ * requested family is absent, DejaVu Sans is used instead of letting libass
+ * fail or draw nothing. The user's choice is kept whenever it is installed.
+ */
+export function resolveCaptionFontFamily(
+  family: string | undefined,
+  status: CaptionFontStatus = captionFontStatus(),
+): { family: string; requested: string; fallback: boolean } {
+  const requested = (family ?? "").trim() || DEFAULT_CAPTION_FONT;
+  if (!status.dir) return { family: requested, requested, fallback: false };
+  const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const stems = status.files.map((file) => norm(file.replace(FONT_FILE, "")));
+  const wanted = norm(requested);
+  if (stems.some((stem) => stem.includes(wanted))) {
+    return { family: requested, requested, fallback: false };
+  }
+  if (stems.some((stem) => stem.includes(norm(DEFAULT_CAPTION_FONT)))) {
+    return { family: DEFAULT_CAPTION_FONT, requested, fallback: true };
+  }
+  return { family: requested, requested, fallback: false };
+}
+
+/** Preflight for the render step: FFmpeg on disk and fonts libass can use. */
+export function renderPreflight(): { ok: boolean; issues: string[]; fonts: CaptionFontStatus; ffmpeg: string } {
+  const bin = ffmpegPath();
+  const fonts = captionFontStatus();
+  const issues: string[] = [];
+  const available = bin === "ffmpeg" || fs.existsSync(bin);
+  if (!available) issues.push(`FFmpeg binary not found at ${bin} and not on PATH.`);
+  if (!fonts.dir) issues.push(fonts.warning ?? "Caption fonts are missing.");
+  return { ok: issues.length === 0, issues, fonts, ffmpeg: bin };
 }
 
 export function ffprobePath(): string {
@@ -340,9 +432,19 @@ export type RenderOptions = {
   onProgress?: (fraction: number) => void;
   /** Polled during rendering; returning true kills FFmpeg and rejects. */
   cancelCheck?: () => boolean;
+  /** Overrides font discovery (diagnostics and tests). */
+  fontStatus?: CaptionFontStatus;
 };
 
-export async function renderClip(opts: RenderOptions) {
+export type RenderResult = {
+  /** True when the ASS file was burned in with a real font directory. */
+  captionsRendered: boolean;
+  /** Non-fatal problems, for example captions skipped for missing fonts. */
+  warnings: string[];
+  duration: number;
+};
+
+export async function renderClip(opts: RenderOptions): Promise<RenderResult> {
   const duration = Math.max(0.5, opts.end - opts.start);
   const { width: outW, height: outH } = outputSize(opts.aspect, opts.quality);
   const filters: string[] = [];
@@ -415,18 +517,26 @@ export async function renderClip(opts: RenderOptions) {
     nextInput += 1;
   }
 
+  const warnings: string[] = [];
+  let captionsRendered = false;
   if (hasSubtitles) {
-    const fonts = fontsDir();
-    if (!fonts) {
-      throw new CommandError(
-        "Caption fonts are missing. Reinstall dependencies (dejavu-fonts-ttf) or set CAPTION_FONTS_DIR to a directory of .ttf files.",
+    const fontStatus = opts.fontStatus ?? captionFontStatus();
+    if (!fontStatus.dir) {
+      // No font can draw the captions. Keep the clip: render it without
+      // burned-in captions and tell the caller why. A missing font must not
+      // fail the whole export.
+      warnings.push(
+        `Captions were skipped because no caption font is installed. ${fontStatus.warning ?? ""} Install the DejaVu fonts or set CAPTION_FONTS_DIR.`.trim(),
       );
+      console.warn(`[render] captions skipped: ${fontStatus.warning ?? "no caption fonts"}`);
+    } else {
+      filters.push(
+        `[${lastLabel}]ass=filename='${escapeFilterValue(opts.subtitlesPath!)}':fontsdir='${escapeFilterValue(fontStatus.dir)}'[v]`,
+      );
+      lastLabel = "v";
+      videoHasFilters = true;
+      captionsRendered = true;
     }
-    filters.push(
-      `[${lastLabel}]ass=filename='${escapeFilterValue(opts.subtitlesPath!)}':fontsdir='${escapeFilterValue(fonts)}'[v]`,
-    );
-    lastLabel = "v";
-    videoHasFilters = true;
   }
 
   const tracks = (opts.audioTracks ?? []).filter((t) => t?.path && fs.existsSync(t.path));
@@ -437,7 +547,7 @@ export async function renderClip(opts: RenderOptions) {
   // scale, blur, volume change or mixed audio) the original packets can be
   // copied with no re-encode. This is exact, lossless and near-instant.
   const canStreamCopy =
-    !videoHasFilters && !hasSubtitles && !hasWatermark && !hasExtraAudio && Math.abs(volume - 1) <= 0.01 && !opts.normalizeAudio;
+    !videoHasFilters && !captionsRendered && !hasWatermark && !hasExtraAudio && Math.abs(volume - 1) <= 0.01 && !opts.normalizeAudio;
 
   const args: string[] = ["-y", "-ss", opts.start.toFixed(3), "-i", opts.input];
   let useFilterComplex = false;
@@ -526,6 +636,7 @@ export async function renderClip(opts: RenderOptions) {
   }
   const stat = fs.statSync(opts.output);
   if (!stat.size) throw new CommandError("Rendering produced an empty file.");
+  return { captionsRendered, warnings, duration };
 }
 
 function renderWithProgress(

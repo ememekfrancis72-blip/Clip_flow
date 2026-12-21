@@ -49,7 +49,7 @@ FUNCTION_TIMEOUT_SECONDS = 6600
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("ffmpeg", "ca-certificates", "nodejs", "npm", "fonts-dejavu-core")
+    .apt_install("ffmpeg", "ca-certificates", "nodejs", "npm", "fontconfig", "fonts-dejavu-core", "fonts-dejavu-extra")
     .pip_install("onnxruntime>=1.18", "numpy>=1.26", "Pillow>=10", "opencv-python-headless>=4.9")
     .env(
         {
